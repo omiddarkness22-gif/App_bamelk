@@ -1,0 +1,8 @@
+{
+  "name": "باملک - مدیریت املاک",
+  "description": "سامانه جامع مدیریت املاک باملک برای مدیران و مشاوران املاک با قابلیت مدیریت فایل‌ها، متقاضیان، تطبیق هوشمند، چت داخلی و دستیار هوشمند.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

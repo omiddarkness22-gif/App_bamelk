@@ -1,0 +1,445 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.Buyer
+import com.example.data.BuyerPrivateNote
+import com.example.data.PropertyType
+import com.example.data.TransactionType
+import com.example.data.User
+import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.dialPhone
+import com.example.ui.components.openExternalUrl
+import com.example.util.PersianFormatters
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BuyersScreen(
+    currentUser: User,
+    allUsers: List<User>,
+    visibleBuyers: List<Buyer>,
+    buyerNotes: List<BuyerPrivateNote>,
+    onSaveBuyer: (Buyer, isNew: Boolean) -> Unit,
+    onDeleteBuyer: (String) -> Unit,
+    onAddNote: (buyerId: String, text: String, stage: String?) -> Unit,
+    onDeleteNote: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedTransaction by remember { mutableStateOf<TransactionType?>(null) }
+    var selectedType by remember { mutableStateOf<PropertyType?>(null) }
+    var onlyMine by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
+    var budgetRangeMillions by remember { mutableStateOf(0f..25_000f) }
+
+    var showFormDialog by remember { mutableStateOf(false) }
+    var editingBuyer by remember { mutableStateOf<Buyer?>(null) }
+    var viewingBuyer by remember { mutableStateOf<Buyer?>(null) }
+    var deletingBuyer by remember { mutableStateOf<Buyer?>(null) }
+
+    val filteredBuyers = remember(
+        visibleBuyers,
+        searchQuery,
+        selectedTransaction,
+        selectedType,
+        onlyMine,
+        budgetRangeMillions,
+        currentUser.id
+    ) {
+        visibleBuyers.filter { buyer ->
+            val isOwner = buyer.ownerId == currentUser.id
+            val matchesMine = !onlyMine || isOwner
+            val matchesTx = selectedTransaction == null || buyer.transactionType == selectedTransaction
+            val matchesType = selectedType == null || buyer.preferredType.contains(selectedType)
+            val matchesSearch = searchQuery.isBlank() ||
+                (isOwner && (buyer.name.contains(searchQuery, ignoreCase = true) || buyer.phone.contains(searchQuery))) ||
+                buyer.notes.contains(searchQuery, ignoreCase = true)
+            val relevantBudget = if (buyer.transactionType == TransactionType.SALE) {
+                buyer.budget
+            } else {
+                buyer.maxDeposit ?: 0L
+            }
+            val budgetInMillions = relevantBudget.toFloat() / 1_000_000f
+            val matchesBudget = budgetRangeMillions == (0f..25_000f) ||
+                (budgetInMillions >= budgetRangeMillions.start && budgetInMillions <= budgetRangeMillions.endInclusive)
+
+            matchesMine && matchesTx && matchesType && matchesSearch && matchesBudget
+        }.sortedByDescending { it.createdAt }
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = {
+                    editingBuyer = null
+                    showFormDialog = true
+                },
+                modifier = Modifier.testTag("add_buyer_fab")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "ثبت متقاضی جدید")
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("جستجوی نام، تلفن یا توضیحات...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("buyers_search_input")
+                    )
+                    IconButton(
+                        onClick = { showFilters = !showFilters },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("buyers_toggle_filters")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FilterList,
+                            contentDescription = "فیلتر پیشرفته",
+                            tint = if (showFilters) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (showFilters) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = onlyMine,
+                            onClick = { onlyMine = !onlyMine },
+                            label = { Text("فقط متقاضیان من") }
+                        )
+                        TransactionType.entries.forEach { tx ->
+                            FilterChip(
+                                selected = selectedTransaction == tx,
+                                onClick = {
+                                    selectedTransaction = if (selectedTransaction == tx) null else tx
+                                },
+                                label = { Text(tx.labelFa) }
+                            )
+                        }
+                        PropertyType.entries.forEach { pt ->
+                            FilterChip(
+                                selected = selectedType == pt,
+                                onClick = {
+                                    selectedType = if (selectedType == pt) null else pt
+                                },
+                                label = { Text(pt.labelFa) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "محدوده بودجه / رهن: ${PersianFormatters.formatInt(budgetRangeMillions.start.toInt())} تا ${PersianFormatters.formatInt(budgetRangeMillions.endInclusive.toInt())} میلیون تومان",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    RangeSlider(
+                        value = budgetRangeMillions,
+                        onValueChange = { budgetRangeMillions = it },
+                        valueRange = 0f..25_000f
+                    )
+                }
+            }
+
+            if (filteredBuyers.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Groups,
+                            contentDescription = null,
+                            modifier = Modifier.size(56.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "متقاضی با این مشخصات یافت نشد.",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(filteredBuyers, key = { it.id }) { buyer ->
+                        val isOwner = buyer.ownerId == currentUser.id
+                        val owner = allUsers.firstOrNull { it.id == buyer.ownerId }
+                        val latestStage = buyerNotes
+                            .filter { it.buyerId == buyer.id && it.userId == currentUser.id }
+                            .maxByOrNull { it.createdAt }
+                            ?.stage
+
+                        BuyerCard(
+                            buyer = buyer,
+                            isOwner = isOwner,
+                            ownerName = owner?.displayName?.ifBlank { owner.name } ?: "همکار",
+                            latestStage = latestStage,
+                            onClick = { viewingBuyer = buyer }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    viewingBuyer?.let { currentBuyer ->
+        val freshBuyer = visibleBuyers.firstOrNull { it.id == currentBuyer.id } ?: currentBuyer
+        val owner = allUsers.firstOrNull { it.id == freshBuyer.ownerId }
+        BuyerDetailsDialog(
+            buyer = freshBuyer,
+            currentUser = currentUser,
+            ownerUser = owner,
+            notes = buyerNotes,
+            onEdit = {
+                viewingBuyer = null
+                editingBuyer = freshBuyer
+                showFormDialog = true
+            },
+            onDelete = {
+                viewingBuyer = null
+                deletingBuyer = freshBuyer
+            },
+            onAddNote = { text, stage -> onAddNote(freshBuyer.id, text, stage) },
+            onDeleteNote = onDeleteNote,
+            onDismiss = { viewingBuyer = null }
+        )
+    }
+
+    if (showFormDialog) {
+        BuyerFormDialog(
+            existing = editingBuyer,
+            ownerId = currentUser.id,
+            onSave = { built ->
+                onSaveBuyer(built, editingBuyer == null)
+                showFormDialog = false
+                editingBuyer = null
+            },
+            onDismiss = {
+                showFormDialog = false
+                editingBuyer = null
+            }
+        )
+    }
+
+    deletingBuyer?.let { target ->
+        ConfirmDeleteDialog(
+            title = "حذف متقاضی",
+            message = "آیا از حذف متقاضی «${target.name}» مطمئن هستید؟",
+            onConfirm = {
+                onDeleteBuyer(target.id)
+                deletingBuyer = null
+            },
+            onDismiss = { deletingBuyer = null }
+        )
+    }
+}
+
+@Composable
+private fun BuyerCard(
+    buyer: Buyer,
+    isOwner: Boolean,
+    ownerName: String,
+    latestStage: String?,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("buyer_card_${buyer.id}")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = buyer.transactionType.labelFa,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    latestStage?.let { stage ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer
+                        ) {
+                            Text(
+                                text = stage,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    if (buyer.isPrivate) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(12.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("خصوصی", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+
+                Row {
+                    if (isOwner && buyer.phone.isNotBlank()) {
+                        IconButton(
+                            onClick = { dialPhone(context, buyer.phone) },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Call,
+                                contentDescription = "تماس با متقاضی",
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { openExternalUrl(context, PersianFormatters.buildDivarSearchUrl(buyer)) },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.OpenInBrowser,
+                            contentDescription = "جستجو در دیوار",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = if (isOwner) buyer.name.ifBlank { "متقاضی" } else "متقاضی همکار ($ownerName)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                text = if (buyer.transactionType == TransactionType.SALE) {
+                    "بودجه: ${PersianFormatters.formatShortCurrency(buyer.budget)}"
+                } else {
+                    "رهن: ${PersianFormatters.formatShortCurrency(buyer.maxDeposit)} • اجاره: ${PersianFormatters.formatShortCurrency(buyer.maxRent)}"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            if (buyer.preferredType.isNotEmpty()) {
+                Text(
+                    text = "نوع ملک: ${buyer.preferredType.joinToString("، ") { it.labelFa }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (buyer.notes.isNotBlank()) {
+                Text(
+                    text = buyer.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
