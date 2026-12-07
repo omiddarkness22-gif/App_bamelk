@@ -1,42 +1,33 @@
 package com.example
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.data.BamelkDatabase
-import com.example.data.BamelkRepository
+import com.example.data.FirestoreBamelkRepository
 import com.example.data.SessionPreferences
 import com.example.ui.BamelkRootApp
 import com.example.ui.theme.BamelkTheme
-import com.example.viewmodel.BamelkViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
 
-        val database = BamelkDatabase.getInstance(applicationContext)
         val preferences = SessionPreferences(applicationContext)
-        val repository = BamelkRepository(
+        val repository = FirestoreBamelkRepository(
             context = applicationContext,
-            dao = database.dao(),
             preferences = preferences
         )
-        val factory = BamelkViewModel.Factory(repository)
 
         setContent {
-            val viewModel: BamelkViewModel = viewModel(factory = factory)
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-
-            BamelkTheme(darkTheme = uiState.isDarkMode) {
-                BamelkRootApp(
-                    uiState = uiState,
-                    viewModel = viewModel
-                )
+            BamelkTheme {
+                BamelkRootApp(repository = repository)
             }
         }
     }

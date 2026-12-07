@@ -225,7 +225,8 @@ fun PropertyDetailsDialog(
                     // Price & Transaction Chips
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -235,23 +236,26 @@ fun PropertyDetailsDialog(
                             Text(
                                 text = "${property.type.labelFa} • ${property.transactionType.labelFa}",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             if (property.transactionType == TransactionType.SALE) {
                                 Text(
                                     text = PersianFormatters.formatPriceToman(property.price),
                                     style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             } else {
                                 Text(
                                     text = "رهن: ${PersianFormatters.formatPriceToman(property.deposit)}",
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
                                     text = "اجاره: ${PersianFormatters.formatPriceToman(property.rent)}",
-                                    style = MaterialTheme.typography.titleSmall
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
                         }
@@ -294,11 +298,13 @@ fun PropertyDetailsDialog(
                             specs.forEach { (k, v) ->
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ) {
                                     Text(
                                         text = "$k: $v",
                                         style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
@@ -347,7 +353,8 @@ fun PropertyDetailsDialog(
                     // Owner contact masking
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -357,16 +364,22 @@ fun PropertyDetailsDialog(
                         ) {
                             if (isOwner) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("اطلاعات مالک (محرمانه)", style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        "اطلاعات مالک (محرمانه)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                     Text(
                                         text = property.propertyOwnerName?.ifBlank { "ثبت نشده" } ?: "ثبت نشده",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     if (!property.propertyOwnerPhone.isNullOrBlank()) {
                                         Text(
                                             text = PersianFormatters.toPersianDigits(property.propertyOwnerPhone),
-                                            style = MaterialTheme.typography.bodySmall
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -382,11 +395,17 @@ fun PropertyDetailsDialog(
                                 }
                             } else {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = "فایل همکار ($consultantDisplayName) • شماره مالک محرمانه است",
-                                        style = MaterialTheme.typography.bodySmall
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }

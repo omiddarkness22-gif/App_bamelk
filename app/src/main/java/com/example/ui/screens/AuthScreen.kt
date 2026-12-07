@@ -16,63 +16,68 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.Badge
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.data.AuthHelper
 
 @Composable
 fun AuthScreen(
-    needsSetup: Boolean,
-    authError: String?,
-    isLoading: Boolean,
-    onClearError: () -> Unit,
-    onRegisterFirstAdmin: (username: String, email: String, displayName: String, password: String) -> Unit,
-    onLogin: (identifier: String, password: String) -> Unit,
+    onAuthSuccess: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var usernameOrIdentifier by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var displayName by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var passwordVisible by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    var isLoading by remember { mutableStateOf(false) }
+    var isAutoChecking by remember { mutableStateOf(true) }
+    var authError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        AuthHelper.attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                isAutoChecking = false
+                onAuthSuccess()
+            },
+            onUnauthenticated = {
+                isAutoChecking = false
+            },
+            scope = scope
+        )
+    }
 
     Box(
         modifier = modifier
@@ -80,7 +85,7 @@ fun AuthScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
                         MaterialTheme.colorScheme.background
                     )
                 )
@@ -97,15 +102,18 @@ fun AuthScreen(
         ) {
             Card(
                 shape = RoundedCornerShape(24.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(170.dp)
+                            .height(190.dp)
                     ) {
                         Image(
                             painter = painterResource(R.drawable.img_real_estate_hero_1796575813878),
@@ -120,7 +128,7 @@ fun AuthScreen(
                                     Brush.verticalGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            Color.Black.copy(alpha = 0.72f)
+                                            Color.Black.copy(alpha = 0.82f)
                                         )
                                     )
                                 )
@@ -137,9 +145,9 @@ fun AuthScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "سامانه جامع مدیریت فایل و مشتریان املاک",
+                                text = "سامانه آنلاین و ابری مدیریت فایل و مشتریان املاک",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.9f)
+                                color = Color.White.copy(alpha = 0.94f)
                             )
                         }
                     }
@@ -147,49 +155,48 @@ fun AuthScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = if (needsSetup) Icons.Default.AdminPanelSettings else Icons.AutoMirrored.Filled.Login,
+                                imageVector = Icons.Default.CloudDone,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = if (needsSetup) "راه‌اندازی اولیه و ثبت ادمین" else "ورود به حساب کاربری",
-                                style = MaterialTheme.typography.titleLarge
+                                text = "ورود به حساب ابری",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
 
-                        if (needsSetup) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "هنوز مدیری ثبت نشده است. لطفاً حساب کاربری مدیر کل سیستم را ایجاد کنید.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(12.dp)
-                                )
-                            }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "برای همگام‌سازی لحظه‌ای فایل‌ها، متقاضیان، چت تیمی و دسترسی‌های مشاوران، با حساب گوگل خود وارد شوید.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(14.dp)
+                            )
                         }
 
                         if (!authError.isNullOrBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = authError,
+                                    text = authError.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.padding(12.dp)
@@ -197,116 +204,58 @@ fun AuthScreen(
                             }
                         }
 
-                        OutlinedTextField(
-                            value = usernameOrIdentifier,
-                            onValueChange = {
-                                usernameOrIdentifier = it
-                                onClearError()
-                            },
-                            label = {
-                                Text(if (needsSetup) "نام کاربری (انگلیسی یا فارسی)" else "نام کاربری یا ایمیل")
-                            },
-                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_username_input")
-                        )
-
-                        if (needsSetup) {
-                            OutlinedTextField(
-                                value = displayName,
-                                onValueChange = {
-                                    displayName = it
-                                    onClearError()
-                                },
-                                label = { Text("نام و نام خانوادگی (نام نمایشی)") },
-                                leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("auth_display_name_input")
-                            )
-
-                            OutlinedTextField(
-                                value = email,
-                                onValueChange = {
-                                    email = it
-                                    onClearError()
-                                },
-                                label = { Text("ایمیل") },
-                                leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("auth_email_input")
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = {
-                                password = it
-                                onClearError()
-                            },
-                            label = { Text(if (needsSetup) "رمز عبور (حداقل ۸ کاراکتر)" else "رمز عبور") },
-                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                            trailingIcon = {
-                                IconButton(
-                                    onClick = { passwordVisible = !passwordVisible },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = if (passwordVisible) "پنهان کردن رمز عبور" else "نمایش رمز عبور"
-                                    )
-                                }
-                            },
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_password_input")
-                        )
-
-                        Spacer(Modifier.height(4.dp))
-
                         Button(
                             onClick = {
-                                if (needsSetup) {
-                                    onRegisterFirstAdmin(
-                                        usernameOrIdentifier,
-                                        email,
-                                        displayName,
-                                        password
-                                    )
-                                } else {
-                                    onLogin(usernameOrIdentifier, password)
-                                }
+                                authError = null
+                                isLoading = true
+                                AuthHelper.onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = credentialManager,
+                                    onAuthSuccess = {
+                                        isLoading = false
+                                        onAuthSuccess()
+                                    },
+                                    onAuthError = { msg ->
+                                        isLoading = false
+                                        authError = msg
+                                    },
+                                    scope = scope,
+                                    onAuthCancelled = {
+                                        isLoading = false
+                                    }
+                                )
                             },
-                            enabled = !isLoading && usernameOrIdentifier.isNotBlank() && password.isNotBlank(),
+                            enabled = !isLoading && !isAutoChecking,
                             shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("auth_submit_button")
+                                .height(54.dp)
+                                .testTag("google_sign_in_button")
                         ) {
-                            if (isLoading) {
+                            if (isLoading || isAutoChecking) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(22.dp),
                                     strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = if (isAutoChecking) "در حال بررسی حساب..." else "در حال ورود...",
+                                    fontWeight = FontWeight.Bold
+                                )
                             } else {
                                 Icon(
-                                    imageVector = if (needsSetup) Icons.Default.AdminPanelSettings else Icons.AutoMirrored.Filled.Login,
+                                    imageVector = Icons.AutoMirrored.Filled.Login,
                                     contentDescription = null
                                 )
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = if (needsSetup) "ثبت نام ادمین اولیه" else "ورود به سیستم",
+                                    text = "ورود با حساب گوگل",
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                             }

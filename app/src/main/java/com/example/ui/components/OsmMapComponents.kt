@@ -1,29 +1,41 @@
 package com.example.ui.components
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.GradientDrawable
+import android.view.MotionEvent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +55,7 @@ import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
@@ -59,6 +72,32 @@ private fun ensureOsmConfigured(context: Context) {
     config.load(context, context.getSharedPreferences("osmdroid_prefs", Context.MODE_PRIVATE))
 }
 
+@SuppressLint("ClickableViewAccessibility")
+private fun createInteractiveMapView(context: Context, initialCenter: GeoPoint, initialZoom: Double): MapView {
+    ensureOsmConfigured(context)
+    return MapView(context).apply {
+        setTileSource(TileSourceFactory.MAPNIK)
+        setMultiTouchControls(true)
+        zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+        isHorizontalMapRepetitionEnabled = false
+        isVerticalMapRepetitionEnabled = false
+        minZoomLevel = 4.0
+        maxZoomLevel = 20.0
+        controller.setZoom(initialZoom)
+        controller.setCenter(initialCenter)
+        setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN,
+                MotionEvent.ACTION_MOVE,
+                MotionEvent.ACTION_POINTER_DOWN -> v.parent?.requestDisallowInterceptTouchEvent(true)
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
+    }
+}
+
 private fun createPinDrawable(context: Context, colorHex: Int): GradientDrawable {
     val density = context.resources.displayMetrics.density
     val sizePx = (24 * density).toInt()
@@ -71,26 +110,68 @@ private fun createPinDrawable(context: Context, colorHex: Int): GradientDrawable
 }
 
 @Composable
+private fun MapZoomControls(
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onRecenter: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        val buttonColors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
+        FilledTonalIconButton(
+            onClick = onZoomIn,
+            colors = buttonColors,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("map_zoom_in_button")
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "بزرگ‌نمایی نقشه")
+        }
+        FilledTonalIconButton(
+            onClick = onZoomOut,
+            colors = buttonColors,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("map_zoom_out_button")
+        ) {
+            Icon(Icons.Default.Remove, contentDescription = "کوچک‌نمایی نقشه")
+        }
+        FilledTonalIconButton(
+            onClick = onRecenter,
+            colors = buttonColors,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("map_recenter_button")
+        ) {
+            Icon(Icons.Default.MyLocation, contentDescription = "بازگشت به مرکز نقشه")
+        }
+    }
+}
+
+@Composable
 fun OsmMapPickerView(
     location: PropertyLocation?,
     onLocationChange: ((PropertyLocation?) -> Unit)? = null,
     readOnly: Boolean = false,
     modifier: Modifier = Modifier
         .fillMaxWidth()
-        .height(220.dp)
+        .height(240.dp)
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val latestOnLocationChange by rememberUpdatedState(onLocationChange)
+    var lastRenderedLocation by remember { mutableStateOf<PropertyLocation?>(null) }
+    var hasRenderedOnce by remember { mutableStateOf(false) }
 
     val mapView = remember {
-        ensureOsmConfigured(context)
-        MapView(context).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
-            setMultiTouchControls(true)
-            controller.setZoom(14.5)
-            val center = location?.let { GeoPoint(it.lat, it.lng) } ?: GeoPoint(DEZFUL_LAT, DEZFUL_LNG)
-            controller.setCenter(center)
-        }
+        val initialCenter = location?.let { GeoPoint(it.lat, it.lng) } ?: GeoPoint(DEZFUL_LAT, DEZFUL_LNG)
+        createInteractiveMapView(context, initialCenter, 14.5)
     }
 
     DisposableEffect(lifecycleOwner, mapView) {
@@ -116,35 +197,49 @@ fun OsmMapPickerView(
         AndroidView(
             factory = { mapView },
             update = { view ->
-                view.overlays.clear()
-                if (!readOnly && onLocationChange != null) {
-                    view.overlays.add(
-                        MapEventsOverlay(object : MapEventsReceiver {
-                            override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
-                                if (p != null) {
-                                    onLocationChange(PropertyLocation(p.latitude, p.longitude))
+                if (!hasRenderedOnce || lastRenderedLocation != location) {
+                    hasRenderedOnce = true
+                    lastRenderedLocation = location
+                    view.overlays.clear()
+                    if (!readOnly) {
+                        view.overlays.add(
+                            MapEventsOverlay(object : MapEventsReceiver {
+                                override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
+                                    if (p != null) {
+                                        latestOnLocationChange?.invoke(PropertyLocation(p.latitude, p.longitude))
+                                    }
+                                    return true
                                 }
-                                return true
-                            }
 
-                            override fun longPressHelper(p: GeoPoint?): Boolean = false
-                        })
-                    )
-                }
-                location?.let { loc ->
-                    val point = GeoPoint(loc.lat, loc.lng)
-                    val marker = Marker(view).apply {
-                        position = point
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                        icon = createPinDrawable(context, 0xFF4F46E5.toInt())
-                        title = "موقعیت ملک"
+                                override fun longPressHelper(p: GeoPoint?): Boolean = false
+                            })
+                        )
                     }
-                    view.overlays.add(marker)
-                    view.controller.animateTo(point)
+                    location?.let { loc ->
+                        val marker = Marker(view).apply {
+                            position = GeoPoint(loc.lat, loc.lng)
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                            icon = createPinDrawable(context, 0xFF818CF8.toInt())
+                            title = "موقعیت ملک"
+                        }
+                        view.overlays.add(marker)
+                    }
+                    view.invalidate()
                 }
-                view.invalidate()
             },
             modifier = Modifier.fillMaxSize()
+        )
+
+        MapZoomControls(
+            onZoomIn = { mapView.controller.zoomIn() },
+            onZoomOut = { mapView.controller.zoomOut() },
+            onRecenter = {
+                val target = location?.let { GeoPoint(it.lat, it.lng) } ?: GeoPoint(DEZFUL_LAT, DEZFUL_LNG)
+                mapView.controller.animateTo(target)
+            },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
         )
 
         if (!readOnly && onLocationChange != null) {
@@ -156,7 +251,8 @@ fun OsmMapPickerView(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     shadowElevation = 2.dp
                 ) {
                     Row(
@@ -171,7 +267,8 @@ fun OsmMapPickerView(
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = if (location == null) "برای ثبت موقعیت روی نقشه بزنید" else "موقعیت ثبت شد",
-                            style = MaterialTheme.typography.labelMedium
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -198,15 +295,11 @@ fun OsmMultiPropertyMapView(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val latestOnPropertyClick by rememberUpdatedState(onPropertyClick)
+    var lastRenderedIds by remember { mutableStateOf<List<String>?>(null) }
 
     val mapView = remember {
-        ensureOsmConfigured(context)
-        MapView(context).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
-            setMultiTouchControls(true)
-            controller.setZoom(13.5)
-            controller.setCenter(GeoPoint(DEZFUL_LAT, DEZFUL_LNG))
-        }
+        createInteractiveMapView(context, GeoPoint(DEZFUL_LAT, DEZFUL_LNG), 13.5)
     }
 
     DisposableEffect(lifecycleOwner, mapView) {
@@ -224,37 +317,57 @@ fun OsmMultiPropertyMapView(
         }
     }
 
-    AndroidView(
-        factory = { mapView },
-        update = { view ->
-            view.overlays.clear()
-            properties.forEach { prop ->
-                val loc = prop.location ?: return@forEach
-                val colorHex = when (prop.type) {
-                    PropertyType.VILLA -> 0xFF10B981.toInt()
-                    PropertyType.APARTMENT -> 0xFF3B82F6.toInt()
-                    PropertyType.LAND -> 0xFFF59E0B.toInt()
-                    PropertyType.SHOP -> 0xFF8B5CF6.toInt()
-                }
-                val marker = Marker(view).apply {
-                    position = GeoPoint(loc.lat, loc.lng)
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    icon = createPinDrawable(context, colorHex)
-                    title = prop.title
-                    snippet = if (prop.transactionType == TransactionType.SALE) {
-                        PersianFormatters.formatShortCurrency(prop.price)
-                    } else {
-                        "رهن ${PersianFormatters.formatShortCurrency(prop.deposit)}"
+    Box(modifier = modifier) {
+        AndroidView(
+            factory = { mapView },
+            update = { view ->
+                val currentIds = properties.map { "${it.id}:${it.location?.lat}:${it.location?.lng}:${it.type.name}" }
+                if (lastRenderedIds != currentIds) {
+                    lastRenderedIds = currentIds
+                    view.overlays.clear()
+                    properties.forEach { prop ->
+                        val loc = prop.location ?: return@forEach
+                        val colorHex = when (prop.type) {
+                            PropertyType.VILLA -> 0xFF34D399.toInt()
+                            PropertyType.APARTMENT -> 0xFF60A5FA.toInt()
+                            PropertyType.LAND -> 0xFFFBBF24.toInt()
+                            PropertyType.SHOP -> 0xFFA78BFA.toInt()
+                        }
+                        val marker = Marker(view).apply {
+                            position = GeoPoint(loc.lat, loc.lng)
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                            icon = createPinDrawable(context, colorHex)
+                            title = prop.title
+                            snippet = if (prop.transactionType == TransactionType.SALE) {
+                                PersianFormatters.formatShortCurrency(prop.price)
+                            } else {
+                                "رهن ${PersianFormatters.formatShortCurrency(prop.deposit)}"
+                            }
+                            setOnMarkerClickListener { _, _ ->
+                                latestOnPropertyClick(prop)
+                                true
+                            }
+                        }
+                        view.overlays.add(marker)
                     }
-                    setOnMarkerClickListener { _, _ ->
-                        onPropertyClick(prop)
-                        true
-                    }
+                    view.invalidate()
                 }
-                view.overlays.add(marker)
-            }
-            view.invalidate()
-        },
-        modifier = modifier.testTag("osm_multi_property_map")
-    )
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("osm_multi_property_map")
+        )
+
+        MapZoomControls(
+            onZoomIn = { mapView.controller.zoomIn() },
+            onZoomOut = { mapView.controller.zoomOut() },
+            onRecenter = {
+                mapView.controller.animateTo(GeoPoint(DEZFUL_LAT, DEZFUL_LNG))
+                mapView.controller.setZoom(13.5)
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(14.dp)
+        )
+    }
 }

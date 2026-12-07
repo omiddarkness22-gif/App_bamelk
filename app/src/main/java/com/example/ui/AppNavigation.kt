@@ -1,27 +1,31 @@
 package com.example.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Apartment
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Handshake
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
@@ -30,7 +34,11 @@ import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -44,14 +52,17 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,16 +70,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.AuthHelper
+import com.example.data.FirestoreBamelkRepository
 import com.example.data.User
 import com.example.data.UserRole
 import com.example.ui.components.NotificationsBottomSheet
@@ -87,6 +105,8 @@ import com.example.util.MatchingEngine
 import com.example.util.PersianFormatters
 import com.example.viewmodel.BamelkUiState
 import com.example.viewmodel.BamelkViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -110,47 +130,138 @@ private data class NavDestinationItem(
 
 @Composable
 fun BamelkRootApp(
-    uiState: BamelkUiState,
-    viewModel: BamelkViewModel
+    repository: FirestoreBamelkRepository
 ) {
-    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val firebaseUser by repository.authStateFlow().collectAsStateWithLifecycle(
+        initialValue = Firebase.auth.currentUser
+    )
 
-    LaunchedEffect(Unit) {
-        viewModel.toastMessages.collect { message ->
-            snackbarHostState.showSnackbar(message)
-        }
-    }
-
-    if (!uiState.isInitialized) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("در حال بارگذاری...", style = MaterialTheme.typography.titleMedium)
+    if (firebaseUser == null) {
+        Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
+            AuthScreen(
+                onAuthSuccess = {},
+                modifier = Modifier.padding(innerPadding)
+            )
         }
         return
     }
 
-    val currentUser = uiState.currentUser
-    if (currentUser == null) {
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(snackbarHostState) }
-        ) { innerPadding ->
-            AuthScreen(
-                needsSetup = uiState.needsSetup,
-                authError = uiState.authError,
-                isLoading = uiState.isAuthLoading,
-                onClearError = viewModel::clearAuthError,
-                onRegisterFirstAdmin = viewModel::registerFirstAdmin,
-                onLogin = viewModel::login,
-                modifier = Modifier.padding(innerPadding)
-            )
-        }
-    } else {
-        AuthenticatedShell(
-            currentUser = currentUser,
-            uiState = uiState,
-            viewModel = viewModel,
-            snackbarHostState = snackbarHostState
+    val uid = firebaseUser!!.uid
+    key(uid) {
+        val viewModel: BamelkViewModel = viewModel(
+            key = uid,
+            factory = BamelkViewModel.Factory(repository, uid)
         )
+        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        val snackbarHostState = remember { SnackbarHostState() }
+
+        LaunchedEffect(viewModel) {
+            viewModel.toastMessages.collect { message ->
+                snackbarHostState.showSnackbar(message)
+            }
+        }
+
+        val handleSignOut: () -> Unit = {
+            AuthHelper.signOut(credentialManager = credentialManager, scope = scope)
+        }
+
+        when {
+            !uiState.isInitialized -> {
+                Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator()
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                text = "در حال همگام‌سازی اطلاعات...",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                }
+            }
+
+            uiState.streamError != null || uiState.currentUser == null -> {
+                Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier.widthIn(max = 420.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(22.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Text(
+                                    text = "خطا در اتصال به سرور ابری",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = uiState.streamError ?: "اطلاعات حساب کاربری دریافت نشد.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = handleSignOut,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("خروج")
+                                    }
+                                    Button(
+                                        onClick = { viewModel.bootstrapCurrentUser() },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("تلاش مجدد")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                AuthenticatedShell(
+                    currentUser = uiState.currentUser!!,
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    snackbarHostState = snackbarHostState,
+                    onSignOut = handleSignOut
+                )
+            }
+        }
     }
 }
 
@@ -160,7 +271,8 @@ private fun AuthenticatedShell(
     currentUser: User,
     uiState: BamelkUiState,
     viewModel: BamelkViewModel,
-    snackbarHostState: SnackbarHostState
+    snackbarHostState: SnackbarHostState,
+    onSignOut: () -> Unit
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -246,11 +358,15 @@ private fun AuthenticatedShell(
             drawerState = drawerState,
             gesturesEnabled = !isWide,
             drawerContent = {
-                ModalDrawerSheet {
+                ModalDrawerSheet(
+                    drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    drawerContentColor = MaterialTheme.colorScheme.onSurface
+                ) {
                     Spacer(Modifier.height(16.dp))
                     Text(
                         text = currentUser.displayName.ifBlank { currentUser.name },
                         style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 20.dp)
                     )
@@ -289,7 +405,7 @@ private fun AuthenticatedShell(
                         selected = false,
                         onClick = {
                             scope.launch { drawerState.close() }
-                            viewModel.logout()
+                            onSignOut()
                         },
                         icon = {
                             Icon(
@@ -309,6 +425,12 @@ private fun AuthenticatedShell(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
                     CenterAlignedTopAppBar(
+                        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                            actionIconContentColor = MaterialTheme.colorScheme.onSurface
+                        ),
                         title = {
                             Text(
                                 text = currentTitle,
@@ -341,17 +463,6 @@ private fun AuthenticatedShell(
                                 )
                             }
                             IconButton(
-                                onClick = { viewModel.toggleDarkMode(!uiState.isDarkMode) },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("toggle_theme_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (uiState.isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                    contentDescription = if (uiState.isDarkMode) "حالت روشن" else "حالت تاریک"
-                                )
-                            }
-                            IconButton(
                                 onClick = { showNotificationsSheet = true },
                                 modifier = Modifier
                                     .size(48.dp)
@@ -377,7 +488,10 @@ private fun AuthenticatedShell(
                 },
                 bottomBar = {
                     if (!isWide) {
-                        NavigationBar {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ) {
                             bottomDestinations.forEach { dest ->
                                 val selected = currentDestination?.hasRoute(dest.route::class) == true
                                 NavigationBarItem(
@@ -416,7 +530,11 @@ private fun AuthenticatedShell(
                         .padding(innerPadding)
                 ) {
                     if (isWide) {
-                        NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.fillMaxHeight()
+                        ) {
                             allDestinations.forEach { dest ->
                                 val selected = currentDestination?.hasRoute(dest.route::class) == true
                                 NavigationRailItem(
@@ -545,8 +663,8 @@ private fun AuthenticatedShell(
                             ConsultantsScreen(
                                 currentUser = currentUser,
                                 allUsers = uiState.users,
-                                onAddConsultant = viewModel::addConsultant,
                                 onUpdatePermissions = viewModel::updateUserPermissions,
+                                onUpdateRole = viewModel::updateUserRole,
                                 onDeleteConsultant = viewModel::deleteConsultant
                             )
                         }
@@ -554,12 +672,9 @@ private fun AuthenticatedShell(
                         composable<SettingsRoute> {
                             SettingsScreen(
                                 currentUser = currentUser,
-                                isDarkMode = uiState.isDarkMode,
-                                onToggleDarkMode = viewModel::toggleDarkMode,
                                 onUpdateProfile = viewModel::updateProfile,
-                                onChangePassword = viewModel::changePassword,
                                 onOpenTour = { showTourDialog = true },
-                                onLogout = viewModel::logout
+                                onLogout = onSignOut
                             )
                         }
                     }

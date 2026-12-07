@@ -147,7 +147,8 @@ fun BuyerDetailsDialog(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -157,29 +158,33 @@ fun BuyerDetailsDialog(
                             Text(
                                 text = "درخواست ${buyer.transactionType.labelFa}",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             if (buyer.transactionType == TransactionType.SALE) {
                                 Text(
                                     text = "بودجه: ${PersianFormatters.formatPriceToman(buyer.budget)}",
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             } else {
                                 Text(
                                     text = "حداکثر رهن: ${PersianFormatters.formatPriceToman(buyer.maxDeposit)}",
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
                                     text = "حداکثر اجاره: ${PersianFormatters.formatPriceToman(buyer.maxRent)}",
-                                    style = MaterialTheme.typography.titleSmall
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
                             if (buyer.preferredType.isNotEmpty()) {
                                 Text(
                                     text = "املاک مورد نظر: ${buyer.preferredType.joinToString("، ") { it.labelFa }}",
-                                    style = MaterialTheme.typography.bodySmall
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
                         }
@@ -219,18 +224,25 @@ fun BuyerDetailsDialog(
                     } else {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(
+                                    Icons.Default.Lock,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "ثبت‌شده توسط ${ownerUser?.displayName ?: "همکار"} • شماره تماس محفوظ است",
-                                    style = MaterialTheme.typography.bodySmall
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -303,7 +315,8 @@ fun BuyerDetailsDialog(
                         myNotes.forEach { note ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -316,11 +329,13 @@ fun BuyerDetailsDialog(
                                             note.stage?.let { st ->
                                                 Surface(
                                                     shape = RoundedCornerShape(6.dp),
-                                                    color = MaterialTheme.colorScheme.primaryContainer
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                                 ) {
                                                     Text(
                                                         text = st,
                                                         style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                     )
                                                 }
@@ -332,7 +347,11 @@ fun BuyerDetailsDialog(
                                             )
                                         }
                                         Spacer(Modifier.height(4.dp))
-                                        Text(note.text, style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            text = note.text,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
                                     }
                                     IconButton(
                                         onClick = { onDeleteNote(note.id) },

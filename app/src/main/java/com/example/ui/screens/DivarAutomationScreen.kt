@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -210,7 +211,10 @@ fun DivarAutomationScreen(
                                 openExternalUrl(context, PersianFormatters.buildDivarSearchUrl(buyer))
                             },
                             enabled = divarActive,
-                            colors = ButtonDefaults.buttonColors(containerColor = DivarRed),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = DivarRed,
+                                contentColor = Color.White
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("divar_open_search_${buyer.id}")

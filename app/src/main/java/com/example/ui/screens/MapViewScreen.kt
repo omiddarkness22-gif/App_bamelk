@@ -142,7 +142,8 @@ fun MapViewScreen(
             if (mappedProperties.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     shadowElevation = 4.dp,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -151,6 +152,7 @@ fun MapViewScreen(
                     Text(
                         text = "ملکی با موقعیت مکانی ثبت‌شده با این فیلتر یافت نشد.",
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }

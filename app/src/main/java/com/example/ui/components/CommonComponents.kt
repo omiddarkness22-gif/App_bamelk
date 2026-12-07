@@ -320,9 +320,14 @@ fun NotificationsBottomSheet(
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = if (notif.read) {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                MaterialTheme.colorScheme.surfaceContainerHigh
                             } else {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                            contentColor = if (notif.read) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -381,7 +386,7 @@ fun ProductTourDialog(
         listOf(
             TourStep(
                 title = "به باملک خوش آمدید!",
-                description = "دستیار جامع و آفلاین مدیریت املاک شما برای ثبت فایل‌ها، مدیریت متقاضیان، تطبیق هوشمند و برنامه‌ریزی بازدیدها.",
+                description = "دستیار جامع و آنلاین مدیریت املاک شما برای ثبت فایل‌ها، مدیریت متقاضیان، تطبیق هوشمند و برنامه‌ریزی بازدیدها.",
                 icon = Icons.Default.HomeWork
             ),
             TourStep(

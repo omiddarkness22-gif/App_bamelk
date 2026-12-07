@@ -188,12 +188,18 @@ private fun PartnerListPane(
                     }
                     .maxByOrNull { it.createdAt }
 
+                val isSelected = selectedPartnerId == partner.id
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = if (selectedPartnerId == partner.id) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
                     } else {
                         MaterialTheme.colorScheme.surface
+                    },
+                    contentColor = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
                     },
                     tonalElevation = 1.dp,
                     modifier = Modifier
@@ -216,7 +222,7 @@ private fun PartnerListPane(
                             Text(
                                 text = partner.displayName.ifBlank { partner.name }.take(1),
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -227,18 +233,31 @@ private fun PartnerListPane(
                                 Text(
                                     text = partner.displayName.ifBlank { partner.name },
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
                                 )
                                 Text(
                                     text = partner.role.labelFa,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    }
                                 )
                             }
                             Text(
                                 text = lastMessage?.text ?: "شروع گفتگو...",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -344,7 +363,12 @@ private fun ChatThreadPane(
                         color = if (isMine) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        contentColor = if (isMine) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
                         },
                         modifier = Modifier.widthIn(max = 290.dp)
                     ) {
@@ -355,7 +379,7 @@ private fun ChatThreadPane(
                                 color = if (isMine) {
                                     MaterialTheme.colorScheme.onPrimary
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    MaterialTheme.colorScheme.onSurface
                                 }
                             )
                             Spacer(Modifier.height(3.dp))
@@ -363,9 +387,9 @@ private fun ChatThreadPane(
                                 text = PersianFormatters.formatTimeOnly(msg.createdAt),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isMine) {
-                                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f)
+                                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                    MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                             )
                         }

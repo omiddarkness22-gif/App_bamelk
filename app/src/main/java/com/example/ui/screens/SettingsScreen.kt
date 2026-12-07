@@ -17,8 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Button
@@ -29,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,29 +41,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.User
 
 @Composable
 fun SettingsScreen(
     currentUser: User,
-    isDarkMode: Boolean,
-    onToggleDarkMode: (Boolean) -> Unit,
     onUpdateProfile: (displayName: String, email: String, emailNotifications: Boolean) -> Unit,
-    onChangePassword: (oldPass: String, newPass: String, onResult: (Result<Unit>) -> Unit) -> Unit,
     onOpenTour: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var displayName by remember(currentUser.id) { mutableStateOf(currentUser.displayName) }
-    var email by remember(currentUser.id) { mutableStateOf(currentUser.email) }
-    var emailNotifications by remember(currentUser.id) { mutableStateOf(currentUser.emailNotificationsEnabled) }
-
-    var oldPass by remember { mutableStateOf("") }
-    var newPass by remember { mutableStateOf("") }
-    var confirmPass by remember { mutableStateOf("") }
-    var passError by remember { mutableStateOf<String?>(null) }
+    var displayName by remember(currentUser.id, currentUser.displayName) { mutableStateOf(currentUser.displayName) }
+    var email by remember(currentUser.id, currentUser.email) { mutableStateOf(currentUser.email) }
+    var emailNotifications by remember(currentUser.id, currentUser.emailNotificationsEnabled) {
+        mutableStateOf(currentUser.emailNotificationsEnabled)
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -74,7 +67,10 @@ fun SettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -84,6 +80,26 @@ fun SettingsScreen(
                         Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(8.dp))
                         Text("مشخصات کاربری", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "نقش فعلی: ${currentUser.role.labelFa} • همگام‌سازی ابری فعال",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
 
                     OutlinedTextField(
@@ -124,33 +140,19 @@ fun SettingsScreen(
             }
         }
 
-        // Theme & Tour Card
+        // Tour Card
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(8.dp))
-                            Text("حالت تاریک (Dark Mode)", style = MaterialTheme.typography.titleMedium)
-                        }
-                        Switch(
-                            checked = isDarkMode,
-                            onCheckedChange = onToggleDarkMode,
-                            modifier = Modifier.testTag("settings_dark_mode_switch")
-                        )
-                    }
-
                     OutlinedButton(
                         onClick = onOpenTour,
                         modifier = Modifier.fillMaxWidth().testTag("settings_open_tour_button")
@@ -163,83 +165,15 @@ fun SettingsScreen(
             }
         }
 
-        // Security Card
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(8.dp))
-                        Text("تغییر رمز عبور", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-
-                    passError?.let { err ->
-                        Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
-
-                    OutlinedTextField(
-                        value = oldPass,
-                        onValueChange = { oldPass = it; passError = null },
-                        label = { Text("رمز عبور فعلی") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_old_password_input")
-                    )
-                    OutlinedTextField(
-                        value = newPass,
-                        onValueChange = { newPass = it; passError = null },
-                        label = { Text("رمز عبور جدید (حداقل ۸ کاراکتر)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_new_password_input")
-                    )
-                    OutlinedTextField(
-                        value = confirmPass,
-                        onValueChange = { confirmPass = it; passError = null },
-                        label = { Text("تکرار رمز عبور جدید") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_confirm_password_input")
-                    )
-
-                    Button(
-                        onClick = {
-                            if (newPass != confirmPass) {
-                                passError = "رمز عبور جدید و تکرار آن یکسان نیستند."
-                            } else {
-                                onChangePassword(oldPass, newPass) { res ->
-                                    res.onSuccess {
-                                        oldPass = ""
-                                        newPass = ""
-                                        confirmPass = ""
-                                        passError = null
-                                    }.onFailure {
-                                        passError = it.message ?: "خطا در تغییر رمز عبور"
-                                    }
-                                }
-                            }
-                        },
-                        enabled = oldPass.isNotBlank() && newPass.isNotBlank() && confirmPass.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth().testTag("settings_change_password_button")
-                    ) {
-                        Text("بروزرسانی رمز عبور")
-                    }
-                }
-            }
-        }
-
         // Logout Card
         item {
             Spacer(Modifier.height(4.dp))
             Button(
                 onClick = onLogout,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -248,7 +182,7 @@ fun SettingsScreen(
             ) {
                 Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("خروج از حساب کاربری", fontWeight = FontWeight.Bold)
+                Text("خروج از حساب گوگل", fontWeight = FontWeight.Bold)
             }
         }
     }

@@ -1,0 +1,236 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Marker document authorizing an admin user",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the admin" },
+        "grantedBy": { "type": "string", "description": "UID of the granting admin or self-bootstrap" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private PII user profile and preferences",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "emailNotificationsEnabled": { "type": "boolean" },
+        "dismissedMatches": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "emailNotificationsEnabled", "dismissedMatches", "createdAt", "updatedAt"]
+    },
+    "PropertyContact": {
+      "title": "PropertyContact",
+      "description": "Private PII property owner contact information stored under owner user",
+      "type": "object",
+      "properties": {
+        "propertyOwnerName": { "type": "string" },
+        "propertyOwnerPhone": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["propertyOwnerName", "propertyOwnerPhone", "createdAt", "updatedAt"]
+    },
+    "BuyerContact": {
+      "title": "BuyerContact",
+      "description": "Private PII buyer contact information stored under owner user",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "createdAt", "updatedAt"]
+    },
+    "BuyerNote": {
+      "title": "BuyerNote",
+      "description": "Private CRM tracking note for a buyer",
+      "type": "object",
+      "properties": {
+        "buyerId": { "type": "string" },
+        "userId": { "type": "string" },
+        "text": { "type": "string" },
+        "stage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buyerId", "userId", "text", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification item",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "text": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "senderId", "text", "read", "createdAt", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Non-PII team member directory entry and permissions",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "CONSULTANT"] },
+        "canChatWith": { "type": "array" },
+        "canViewFilesOf": { "type": "array" },
+        "visibleToUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "role", "canChatWith", "canViewFilesOf", "visibleToUids", "createdAt", "updatedAt"]
+    },
+    "PropertyListing": {
+      "title": "PropertyListing",
+      "description": "Shared or private property listing without owner phone PII",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string", "enum": ["VILLA", "APARTMENT", "LAND", "SHOP"] },
+        "transactionType": { "type": "string", "enum": ["SALE", "RENT"] },
+        "price": { "type": "integer" },
+        "deposit": { "type": "integer" },
+        "rent": { "type": "integer" },
+        "description": { "type": "string" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "status": { "type": "string", "enum": ["AVAILABLE", "SOLD", "RENTED"] },
+        "images": { "type": "array" },
+        "area": { "type": "number" },
+        "yearBuilt": { "type": "integer" },
+        "address": { "type": "string" },
+        "privateListing": { "type": "boolean" },
+        "viewerUids": { "type": "array" },
+        "occupancyStatus": { "type": "string" },
+        "documentType": { "type": "string" },
+        "heatingSystem": { "type": "string" },
+        "floorMaterial": { "type": "string" },
+        "facadeType": { "type": "string" },
+        "rooms": { "type": "integer" },
+        "floor": { "type": "integer" },
+        "unitPosition": { "type": "string" },
+        "elevator": { "type": "boolean" },
+        "parking": { "type": "boolean" },
+        "storage": { "type": "boolean" },
+        "renewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "type", "transactionType", "price", "description", "status", "images", "privateListing", "viewerUids", "elevator", "parking", "storage", "createdAt", "updatedAt"]
+    },
+    "BuyerRequirement": {
+      "title": "BuyerRequirement",
+      "description": "Shared or private buyer criteria without buyer name/phone PII",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "transactionType": { "type": "string", "enum": ["SALE", "RENT"] },
+        "budget": { "type": "integer" },
+        "maxDeposit": { "type": "integer" },
+        "maxRent": { "type": "integer" },
+        "preferredType": { "type": "array" },
+        "notes": { "type": "string" },
+        "privateListing": { "type": "boolean" },
+        "divarMonitored": { "type": "boolean" },
+        "viewerUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "transactionType", "budget", "preferredType", "notes", "privateListing", "divarMonitored", "viewerUids", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Scheduled property viewing appointment",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "matchId": { "type": "string" },
+        "buyerName": { "type": "string" },
+        "propertyTitle": { "type": "string" },
+        "date": { "type": "string" },
+        "time": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "matchId", "buyerName", "propertyTitle", "date", "time", "notes", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Direct team chat message between two authorized users",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "text": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "receiverId", "participantUids", "text", "read", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Admin role grant markers"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user PII profile and preferences"
+    },
+    "/users/{userId}/property_contacts/{propertyId}": {
+      "schema": { "$ref": "#/entities/PropertyContact" },
+      "description": "Private property owner contacts isolated per owner"
+    },
+    "/users/{userId}/buyer_contacts/{buyerId}": {
+      "schema": { "$ref": "#/entities/BuyerContact" },
+      "description": "Private buyer contacts isolated per owner"
+    },
+    "/users/{userId}/buyer_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/BuyerNote" },
+      "description": "Private CRM notes per user"
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "In-app notifications per user"
+    },
+    "/team_directory/{userId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Non-PII team member directory and permission lists"
+    },
+    "/properties/{propertyId}": {
+      "schema": { "$ref": "#/entities/PropertyListing" },
+      "description": "Property listings shared based on viewerUids"
+    },
+    "/buyers/{buyerId}": {
+      "schema": { "$ref": "#/entities/BuyerRequirement" },
+      "description": "Buyer requirements shared based on viewerUids"
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Scheduled property viewing appointments"
+    },
+    "/chat_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Team internal chat messages"
+    }
+  }
+}

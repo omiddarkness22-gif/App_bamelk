@@ -6,143 +6,87 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppNotification
 import com.example.data.Appointment
-import com.example.data.BamelkRepository
 import com.example.data.Buyer
 import com.example.data.BuyerPrivateNote
 import com.example.data.ChatMessage
+import com.example.data.FirestoreBamelkRepository
+import com.example.data.FirestoreTeamMember
+import com.example.data.FirestoreUserProfile
 import com.example.data.Property
 import com.example.data.PropertyStatus
 import com.example.data.User
 import com.example.data.UserPermissions
 import com.example.data.UserRole
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
 
 data class BamelkUiState(
     val isInitialized: Boolean = false,
-    val needsSetup: Boolean = false,
     val currentUser: User? = null,
     val users: List<User> = emptyList(),
+    val teamMembers: List<FirestoreTeamMember> = emptyList(),
     val properties: List<Property> = emptyList(),
     val buyers: List<Buyer> = emptyList(),
     val appointments: List<Appointment> = emptyList(),
     val messages: List<ChatMessage> = emptyList(),
     val buyerNotes: List<BuyerPrivateNote> = emptyList(),
     val notifications: List<AppNotification> = emptyList(),
-    val isDarkMode: Boolean = false,
     val hasCompletedTour: Boolean = false,
     val divarBotActive: Boolean = true,
     val selectedConsultantFilterId: String? = null,
-    val authError: String? = null,
-    val isAuthLoading: Boolean = false
+    val streamError: String? = null
 )
 
-private data class BaseCollections(
-    val users: List<User>,
+private data class CoreStreams(
+    val profile: FirestoreUserProfile?,
+    val teamMembers: List<FirestoreTeamMember>,
     val properties: List<Property>,
     val buyers: List<Buyer>,
-    val appointments: List<Appointment>,
-    val messages: List<ChatMessage>
+    val appointments: List<Appointment>
 )
 
-private data class PrefsAndAux(
+private data class AuxStreams(
+    val messages: List<ChatMessage>,
     val buyerNotes: List<BuyerPrivateNote>,
     val notifications: List<AppNotification>,
-    val loggedInUserId: String?,
-    val isDarkMode: Boolean,
     val hasCompletedTour: Boolean,
     val divarBotActive: Boolean
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BamelkViewModel(
-    private val repository: BamelkRepository
+    private val repository: FirestoreBamelkRepository,
+    val currentUserId: String
 ) : ViewModel() {
 
     private val selectedConsultantFilterId = MutableStateFlow<String?>(null)
-    private val authError = MutableStateFlow<String?>(null)
-    private val isAuthLoading = MutableStateFlow(false)
+    private val bootstrapState = MutableStateFlow<Result<UserRole>?>(null)
 
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastMessages = _toastMessages.asSharedFlow()
 
-    private val baseCollections = combine(
-        repository.users,
-        repository.properties,
-        repository.buyers,
-        repository.appointments,
-        repository.messages
-    ) { users, properties, buyers, appointments, messages ->
-        BaseCollections(users, properties, buyers, appointments, messages)
-    }
-
-    private val prefsAndAux = combine(
-        repository.buyerNotes,
-        repository.notifications,
-        repository.preferences.loggedInUserId,
-        repository.preferences.isDarkMode,
-        repository.preferences.hasCompletedTour,
-        repository.preferences.divarBotActive
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        PrefsAndAux(
-            buyerNotes = values[0] as List<BuyerPrivateNote>,
-            notifications = values[1] as List<AppNotification>,
-            loggedInUserId = values[2] as String?,
-            isDarkMode = (values[3] as Boolean?) ?: false,
-            hasCompletedTour = values[4] as Boolean,
-            divarBotActive = values[5] as Boolean
-        )
-    }
-
-    val uiState: StateFlow<BamelkUiState> = combine(
-        baseCollections,
-        prefsAndAux,
-        selectedConsultantFilterId,
-        authError,
-        isAuthLoading
-    ) { base, aux, filterId, error, loading ->
-        val currentUser = aux.loggedInUserId?.let { id ->
-            base.users.firstOrNull { it.id == id }
-        }
-        BamelkUiState(
-            isInitialized = true,
-            needsSetup = base.users.isEmpty(),
-            currentUser = currentUser,
-            users = base.users,
-            properties = base.properties,
-            buyers = base.buyers,
-            appointments = base.appointments,
-            messages = base.messages,
-            buyerNotes = aux.buyerNotes,
-            notifications = aux.notifications,
-            isDarkMode = aux.isDarkMode,
-            hasCompletedTour = aux.hasCompletedTour,
-            divarBotActive = aux.divarBotActive,
-            selectedConsultantFilterId = filterId,
-            authError = error,
-            isAuthLoading = loading
-        )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = BamelkUiState()
-    )
-
     init {
+        bootstrapCurrentUser()
         viewModelScope.launch {
-            combine(
-                uiState
-            ) { states ->
-                states[0]
-            }.collect { state ->
+            uiState.collect { state ->
                 val user = state.currentUser ?: return@collect
+                if (state.streamError != null) return@collect
                 val thirtyDaysMillis = 30L * 24L * 60L * 60L * 1000L
                 val now = System.currentTimeMillis()
                 state.properties
@@ -159,61 +103,114 @@ class BamelkViewModel(
         }
     }
 
+    fun bootstrapCurrentUser() {
+        val firebaseUser = Firebase.auth.currentUser
+        if (firebaseUser == null || firebaseUser.uid != currentUserId) {
+            bootstrapState.value = Result.failure(IllegalStateException("نشست کاربری معتبر نیست."))
+            return
+        }
+        viewModelScope.launch {
+            bootstrapState.value = null
+            bootstrapState.value = repository.ensureCurrentUserBootstrapped(firebaseUser)
+        }
+    }
+
+    val uiState: StateFlow<BamelkUiState> = bootstrapState
+        .flatMapLatest { bootResult ->
+            when {
+                bootResult == null -> flowOf(BamelkUiState(isInitialized = false))
+                bootResult.isFailure -> flowOf(
+                    BamelkUiState(
+                        isInitialized = true,
+                        streamError = bootResult.exceptionOrNull()?.localizedMessage
+                            ?: "خطا در راه‌اندازی پروفایل کاربری"
+                    )
+                )
+                else -> {
+                    val isAdmin = bootResult.getOrNull() == UserRole.ADMIN
+                    val coreFlow = combine(
+                        repository.observeUserProfile(currentUserId),
+                        repository.observeTeamDirectory(currentUserId, isAdmin),
+                        repository.observeProperties(currentUserId, isAdmin),
+                        repository.observeBuyers(currentUserId, isAdmin),
+                        repository.observeAppointments(currentUserId, isAdmin)
+                    ) { profile, team, props, buyers, appts ->
+                        CoreStreams(profile, team, props, buyers, appts)
+                    }
+
+                    val auxFlow = combine(
+                        repository.observeMessages(currentUserId),
+                        repository.observeBuyerNotes(currentUserId),
+                        repository.observeNotifications(currentUserId),
+                        repository.preferences.hasCompletedTour,
+                        repository.preferences.divarBotActive
+                    ) { msgs, notes, notifs, tourDone, divarActive ->
+                        AuxStreams(msgs, notes, notifs, tourDone, divarActive)
+                    }
+
+                    combine(
+                        coreFlow,
+                        auxFlow,
+                        selectedConsultantFilterId
+                    ) { core, aux, filterId ->
+                        val allUsers = core.teamMembers.map { member ->
+                            member.toUser(if (member.userId == currentUserId) core.profile else null)
+                        }
+                        val selfUser = allUsers.firstOrNull { it.id == currentUserId } ?: core.profile?.let { p ->
+                            User(
+                                id = currentUserId,
+                                name = p.displayName,
+                                displayName = p.displayName,
+                                email = p.email,
+                                role = if (isAdmin) UserRole.ADMIN else UserRole.CONSULTANT,
+                                emailNotificationsEnabled = p.emailNotificationsEnabled,
+                                dismissedMatches = p.dismissedMatches
+                            )
+                        }
+                        BamelkUiState(
+                            isInitialized = true,
+                            currentUser = selfUser,
+                            users = allUsers,
+                            teamMembers = core.teamMembers,
+                            properties = core.properties,
+                            buyers = core.buyers,
+                            appointments = core.appointments,
+                            messages = aux.messages,
+                            buyerNotes = aux.buyerNotes,
+                            notifications = aux.notifications,
+                            hasCompletedTour = aux.hasCompletedTour,
+                            divarBotActive = aux.divarBotActive,
+                            selectedConsultantFilterId = filterId,
+                            streamError = null
+                        )
+                    }.catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        emit(
+                            BamelkUiState(
+                                isInitialized = true,
+                                streamError = rootError.localizedMessage ?: "خطا در ارتباط با سرور"
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = BamelkUiState()
+        )
+
     fun showToast(message: String) {
         _toastMessages.tryEmit(message)
     }
 
-    fun clearAuthError() {
-        authError.value = null
-    }
-
-    fun registerFirstAdmin(
-        username: String,
-        email: String,
-        displayName: String,
-        password: String
-    ) {
-        viewModelScope.launch {
-            isAuthLoading.value = true
-            authError.value = null
-            val res = repository.registerFirstAdmin(username, email, displayName, password)
-            res.onSuccess { user ->
-                repository.preferences.setLoggedInUserId(user.id)
-                _toastMessages.tryEmit("حساب مدیر کل با موفقیت ایجاد شد.")
-            }.onFailure { err ->
-                authError.value = err.message ?: "خطا در ثبت‌نام اولیه"
-            }
-            isAuthLoading.value = false
-        }
-    }
-
-    fun login(identifier: String, password: String) {
-        viewModelScope.launch {
-            isAuthLoading.value = true
-            authError.value = null
-            val res = repository.login(identifier, password)
-            res.onFailure { err ->
-                authError.value = err.message ?: "خطا در ورود"
-            }
-            isAuthLoading.value = false
-        }
-    }
-
-    fun logout() {
-        viewModelScope.launch {
-            selectedConsultantFilterId.value = null
-            repository.logout()
-        }
-    }
-
     fun setConsultantFilter(consultantId: String?) {
         selectedConsultantFilterId.value = consultantId
-    }
-
-    fun toggleDarkMode(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.preferences.setDarkMode(enabled)
-        }
     }
 
     fun setTourCompleted(completed: Boolean) {
@@ -237,12 +234,15 @@ class BamelkViewModel(
         val state = uiState.value
         val user = state.currentUser ?: return
         viewModelScope.launch {
-            if (isNew) {
+            val res = if (isNew) {
                 repository.addProperty(property, user, state.users)
-                _toastMessages.tryEmit("ملک جدید با موفقیت ثبت شد.")
             } else {
-                repository.updateProperty(property)
-                _toastMessages.tryEmit("اطلاعات ملک بروزرسانی شد.")
+                repository.updateProperty(property, state.users)
+            }
+            res.onSuccess {
+                _toastMessages.tryEmit(if (isNew) "ملک جدید با موفقیت ثبت شد." else "اطلاعات ملک بروزرسانی شد.")
+            }.onFailure { err ->
+                _toastMessages.tryEmit(err.localizedMessage ?: "خطا در ذخیره ملک")
             }
         }
     }
@@ -250,21 +250,25 @@ class BamelkViewModel(
     fun deleteProperty(propertyId: String) {
         viewModelScope.launch {
             repository.deleteProperty(propertyId)
-            _toastMessages.tryEmit("فایل ملک حذف شد.")
+                .onSuccess { _toastMessages.tryEmit("فایل ملک حذف شد.") }
+                .onFailure { _toastMessages.tryEmit("خطا در حذف فایل ملک") }
         }
     }
 
     fun renewProperty(propertyId: String) {
         viewModelScope.launch {
             repository.renewProperty(propertyId)
-            _toastMessages.tryEmit("مهلت فایل ملک برای ۳۰ روز دیگر تمدید شد.")
+                .onSuccess { _toastMessages.tryEmit("مهلت فایل ملک برای ۳۰ روز دیگر تمدید شد.") }
+                .onFailure { _toastMessages.tryEmit("خطا در تمدید ملک") }
         }
     }
 
     fun updatePropertyStatus(property: Property, status: PropertyStatus) {
+        val state = uiState.value
         viewModelScope.launch {
-            repository.updateProperty(property.copy(status = status))
-            _toastMessages.tryEmit("وضعیت ملک به «${status.labelFa}» تغییر یافت.")
+            repository.updateProperty(property.copy(status = status), state.users)
+                .onSuccess { _toastMessages.tryEmit("وضعیت ملک به «${status.labelFa}» تغییر یافت.") }
+                .onFailure { _toastMessages.tryEmit("خطا در تغییر وضعیت ملک") }
         }
     }
 
@@ -273,12 +277,15 @@ class BamelkViewModel(
         val state = uiState.value
         val user = state.currentUser ?: return
         viewModelScope.launch {
-            if (isNew) {
+            val res = if (isNew) {
                 repository.addBuyer(buyer, user, state.users)
-                _toastMessages.tryEmit("متقاضی جدید با موفقیت ثبت شد.")
             } else {
-                repository.updateBuyer(buyer)
-                _toastMessages.tryEmit("اطلاعات متقاضی بروزرسانی شد.")
+                repository.updateBuyer(buyer, state.users)
+            }
+            res.onSuccess {
+                _toastMessages.tryEmit(if (isNew) "متقاضی جدید با موفقیت ثبت شد." else "اطلاعات متقاضی بروزرسانی شد.")
+            }.onFailure { err ->
+                _toastMessages.tryEmit(err.localizedMessage ?: "خطا در ذخیره متقاضی")
             }
         }
     }
@@ -286,20 +293,24 @@ class BamelkViewModel(
     fun deleteBuyer(buyerId: String) {
         viewModelScope.launch {
             repository.deleteBuyer(buyerId)
-            _toastMessages.tryEmit("متقاضی حذف شد.")
+                .onSuccess { _toastMessages.tryEmit("متقاضی حذف شد.") }
+                .onFailure { _toastMessages.tryEmit("خطا در حذف متقاضی") }
         }
     }
 
     fun toggleBuyerDivarMonitored(buyer: Buyer, monitored: Boolean) {
+        val state = uiState.value
         viewModelScope.launch {
-            repository.updateBuyer(buyer.copy(divarMonitored = monitored))
+            repository.updateBuyer(buyer.copy(divarMonitored = monitored), state.users)
+                .onFailure { _toastMessages.tryEmit("خطا در بروزرسانی وضعیت پایش") }
         }
     }
 
     fun setAllMyBuyersDivarMonitored(monitored: Boolean) {
-        val user = uiState.value.currentUser ?: return
+        val buyers = uiState.value.buyers
         viewModelScope.launch {
-            repository.setAllBuyersDivarMonitored(user.id, monitored)
+            repository.setAllBuyersDivarMonitored(buyers, monitored)
+                .onFailure { _toastMessages.tryEmit("خطا در بروزرسانی متقاضیان") }
         }
     }
 
@@ -315,15 +326,19 @@ class BamelkViewModel(
                     text = text.trim(),
                     stage = stage?.takeIf { it.isNotBlank() }
                 )
-            )
-            _toastMessages.tryEmit("یادداشت خصوصی ثبت شد.")
+            ).onSuccess {
+                _toastMessages.tryEmit("یادداشت خصوصی ثبت شد.")
+            }.onFailure {
+                _toastMessages.tryEmit("خطا در ثبت یادداشت")
+            }
         }
     }
 
     fun deleteBuyerNote(noteId: String) {
         viewModelScope.launch {
             repository.deleteBuyerNote(noteId)
-            _toastMessages.tryEmit("یادداشت حذف شد.")
+                .onSuccess { _toastMessages.tryEmit("یادداشت حذف شد.") }
+                .onFailure { _toastMessages.tryEmit("خطا در حذف یادداشت") }
         }
     }
 
@@ -331,8 +346,9 @@ class BamelkViewModel(
     fun dismissMatch(matchId: String) {
         val user = uiState.value.currentUser ?: return
         viewModelScope.launch {
-            repository.dismissMatch(user.id, matchId)
-            _toastMessages.tryEmit("تطابق از لیست پنهان شد.")
+            repository.dismissMatch(user.dismissedMatches, matchId)
+                .onSuccess { _toastMessages.tryEmit("تطابق از لیست پنهان شد.") }
+                .onFailure { _toastMessages.tryEmit("خطا در پنهان کردن تطابق") }
         }
     }
 
@@ -360,50 +376,73 @@ class BamelkViewModel(
                 ),
                 currentUser = user,
                 allUsers = state.users
-            )
-            _toastMessages.tryEmit("قرار بازدید با موفقیت ثبت شد.")
+            ).onSuccess {
+                _toastMessages.tryEmit("قرار بازدید با موفقیت ثبت شد.")
+            }.onFailure {
+                _toastMessages.tryEmit("خطا در ثبت قرار بازدید")
+            }
         }
     }
 
     fun cancelAppointment(appointmentId: String) {
         viewModelScope.launch {
             repository.deleteAppointment(appointmentId)
-            _toastMessages.tryEmit("قرار بازدید لغو شد.")
+                .onSuccess { _toastMessages.tryEmit("قرار بازدید لغو شد.") }
+                .onFailure { _toastMessages.tryEmit("خطا در لغو قرار بازدید") }
         }
     }
 
-    // --- Consultants & Permissions ---
-    fun addConsultant(
-        username: String,
-        email: String,
-        displayName: String,
-        password: String,
-        onResult: (Result<Unit>) -> Unit
-    ) {
+    // --- Team & Permissions ---
+    fun updateUserPermissions(targetUser: User, permissions: UserPermissions) {
+        val state = uiState.value
         viewModelScope.launch {
-            val res = repository.addConsultant(username, email, displayName, password)
-            res.onSuccess {
-                _toastMessages.tryEmit("مشاور جدید اضافه شد.")
-                onResult(Result.success(Unit))
-            }.onFailure { err ->
-                onResult(Result.failure(err))
+            repository.updateTeamMemberPermissions(
+                targetUser = targetUser,
+                permissions = permissions,
+                allMembers = state.teamMembers,
+                allProperties = state.properties,
+                allBuyers = state.buyers
+            ).onSuccess {
+                _toastMessages.tryEmit("دسترسی‌های ${targetUser.displayName.ifBlank { targetUser.name }} بروزرسانی شد.")
+            }.onFailure {
+                _toastMessages.tryEmit("خطا در بروزرسانی دسترسی‌ها")
             }
         }
     }
 
-    fun updateUserPermissions(targetUser: User, permissions: UserPermissions) {
+    fun updateUserRole(targetUser: User, newRole: UserRole) {
+        val admin = uiState.value.currentUser ?: return
+        if (admin.role != UserRole.ADMIN || targetUser.id == admin.id) return
         viewModelScope.launch {
-            repository.updateUser(targetUser.copy(permissions = permissions))
-            _toastMessages.tryEmit("دسترسی‌های ${targetUser.displayName.ifBlank { targetUser.name }} بروزرسانی شد.")
+            repository.updateTeamMemberRole(targetUser, newRole)
+                .onSuccess {
+                    _toastMessages.tryEmit("نقش ${targetUser.displayName} به «${newRole.labelFa}» تغییر یافت.")
+                }
+                .onFailure {
+                    _toastMessages.tryEmit("خطا در تغییر نقش کاربر")
+                }
         }
     }
 
     fun deleteConsultant(consultantId: String) {
-        val admin = uiState.value.currentUser ?: return
+        val state = uiState.value
+        val admin = state.currentUser ?: return
         if (admin.role != UserRole.ADMIN) return
         viewModelScope.launch {
-            repository.deleteConsultant(consultantId, admin.id)
-            _toastMessages.tryEmit("مشاور حذف شد و فایل‌های او به مدیر منتقل گردید.")
+            val consultantProps = state.properties.filter { it.ownerId == consultantId }
+            val consultantBuyers = state.buyers.filter { it.ownerId == consultantId }
+            val remainingUsers = state.users.filter { it.id != consultantId }
+            repository.deleteConsultant(
+                consultantId = consultantId,
+                adminId = admin.id,
+                consultantProperties = consultantProps,
+                consultantBuyers = consultantBuyers,
+                remainingUsers = remainingUsers
+            ).onSuccess {
+                _toastMessages.tryEmit("مشاور حذف شد و فایل‌های او به مدیر منتقل گردید.")
+            }.onFailure {
+                _toastMessages.tryEmit("خطا در حذف مشاور")
+            }
         }
     }
 
@@ -421,14 +460,21 @@ class BamelkViewModel(
                     text = clean
                 ),
                 user
-            )
+            ).onFailure {
+                _toastMessages.tryEmit("خطا در ارسال پیام")
+            }
         }
     }
 
     fun markChatRead(partnerId: String) {
-        val user = uiState.value.currentUser ?: return
+        val state = uiState.value
+        val user = state.currentUser ?: return
+        val unreadFromPartner = state.messages.filter {
+            it.senderId == partnerId && it.receiverId == user.id && !it.read
+        }
+        if (unreadFromPartner.isEmpty()) return
         viewModelScope.launch {
-            repository.markMessagesAsRead(partnerId, user.id)
+            repository.markMessagesAsRead(unreadFromPartner)
         }
     }
 
@@ -440,42 +486,25 @@ class BamelkViewModel(
     }
 
     fun markAllNotificationsRead() {
-        val user = uiState.value.currentUser ?: return
+        val notifs = uiState.value.notifications
         viewModelScope.launch {
-            repository.markAllNotificationsAsRead(user.id)
+            repository.markAllNotificationsAsRead(notifs)
         }
     }
 
     fun clearAllNotifications() {
-        val user = uiState.value.currentUser ?: return
+        val notifs = uiState.value.notifications
         viewModelScope.launch {
-            repository.deleteAllNotifications(user.id)
+            repository.deleteAllNotifications(notifs)
         }
     }
 
     // --- Settings / Profile ---
     fun updateProfile(displayName: String, email: String, emailNotifications: Boolean) {
-        val user = uiState.value.currentUser ?: return
         viewModelScope.launch {
-            repository.updateUser(
-                user.copy(
-                    displayName = displayName.trim().ifBlank { user.name },
-                    email = email.trim().ifBlank { user.email },
-                    emailNotificationsEnabled = emailNotifications
-                )
-            )
-            _toastMessages.tryEmit("مشخصات پروفایل ذخیره شد.")
-        }
-    }
-
-    fun changePassword(oldPass: String, newPass: String, onResult: (Result<Unit>) -> Unit) {
-        val user = uiState.value.currentUser ?: return
-        viewModelScope.launch {
-            val res = repository.updateUserPassword(user.id, oldPass, newPass)
-            if (res.isSuccess) {
-                _toastMessages.tryEmit("رمز عبور با موفقیت تغییر یافت.")
-            }
-            onResult(res)
+            repository.updateProfile(displayName, email, emailNotifications)
+                .onSuccess { _toastMessages.tryEmit("مشخصات پروفایل ذخیره شد.") }
+                .onFailure { _toastMessages.tryEmit("خطا در ذخیره پروفایل") }
         }
     }
 
@@ -503,15 +532,17 @@ class BamelkViewModel(
         return state.users.filter { other ->
             other.id != user.id &&
                 (user.role == UserRole.ADMIN ||
-                    user.permissions.canChatWith.contains(other.id) ||
-                    other.role == UserRole.ADMIN && user.permissions.canChatWith.contains(other.id))
+                    user.permissions.canChatWith.contains(other.id))
         }
     }
 
-    class Factory(private val repository: BamelkRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: FirestoreBamelkRepository,
+        private val currentUserId: String
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return BamelkViewModel(repository) as T
+            return BamelkViewModel(repository, currentUserId) as T
         }
     }
 }
