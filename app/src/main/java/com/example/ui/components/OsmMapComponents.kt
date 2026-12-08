@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.GradientDrawable
@@ -66,35 +65,43 @@ private const val DEZFUL_LNG = 48.4058
 
 private fun ensureOsmConfigured(context: Context) {
     val config = Configuration.getInstance()
-    config.userAgentValue = context.packageName
-    config.osmdroidBasePath = File(context.cacheDir, "osmdroid")
-    config.osmdroidTileCache = File(context.cacheDir, "osmdroid/tiles")
     config.load(context, context.getSharedPreferences("osmdroid_prefs", Context.MODE_PRIVATE))
+    config.userAgentValue = "BamelkRealEstate/1.0 (${context.packageName})"
+    val baseDir = File(context.cacheDir, "osmdroid").apply { mkdirs() }
+    val tileDir = File(baseDir, "tiles").apply { mkdirs() }
+    config.osmdroidBasePath = baseDir
+    config.osmdroidTileCache = tileDir
 }
 
-@SuppressLint("ClickableViewAccessibility")
+private class InteractiveOsmMapView(context: Context) : MapView(context) {
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_MOVE -> parent?.requestDisallowInterceptTouchEvent(true)
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+}
+
 private fun createInteractiveMapView(context: Context, initialCenter: GeoPoint, initialZoom: Double): MapView {
     ensureOsmConfigured(context)
-    return MapView(context).apply {
+    return InteractiveOsmMapView(context).apply {
         setTileSource(TileSourceFactory.MAPNIK)
         setMultiTouchControls(true)
+        isTilesScaledToDpi = true
+        isClickable = true
+        isFocusable = true
+        isFocusableInTouchMode = true
         zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
         isHorizontalMapRepetitionEnabled = false
         isVerticalMapRepetitionEnabled = false
-        minZoomLevel = 4.0
+        minZoomLevel = 3.0
         maxZoomLevel = 20.0
         controller.setZoom(initialZoom)
         controller.setCenter(initialCenter)
-        setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN,
-                MotionEvent.ACTION_MOVE,
-                MotionEvent.ACTION_POINTER_DOWN -> v.parent?.requestDisallowInterceptTouchEvent(true)
-                MotionEvent.ACTION_UP,
-                MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
-            }
-            false
-        }
     }
 }
 
@@ -175,6 +182,9 @@ fun OsmMapPickerView(
     }
 
     DisposableEffect(lifecycleOwner, mapView) {
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            mapView.onResume()
+        }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> mapView.onResume()
@@ -235,7 +245,7 @@ fun OsmMapPickerView(
             onZoomOut = { mapView.controller.zoomOut() },
             onRecenter = {
                 val target = location?.let { GeoPoint(it.lat, it.lng) } ?: GeoPoint(DEZFUL_LAT, DEZFUL_LNG)
-                mapView.controller.animateTo(target)
+                mapView.controller.animateTo(target, 14.5, 400L)
             },
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -303,6 +313,9 @@ fun OsmMultiPropertyMapView(
     }
 
     DisposableEffect(lifecycleOwner, mapView) {
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            mapView.onResume()
+        }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> mapView.onResume()
@@ -362,8 +375,7 @@ fun OsmMultiPropertyMapView(
             onZoomIn = { mapView.controller.zoomIn() },
             onZoomOut = { mapView.controller.zoomOut() },
             onRecenter = {
-                mapView.controller.animateTo(GeoPoint(DEZFUL_LAT, DEZFUL_LNG))
-                mapView.controller.setZoom(13.5)
+                mapView.controller.animateTo(GeoPoint(DEZFUL_LAT, DEZFUL_LNG), 13.5, 400L)
             },
             modifier = Modifier
                 .align(Alignment.BottomEnd)

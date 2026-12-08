@@ -420,7 +420,7 @@ fun PropertyDetailsDialog(
                             readOnly = true,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(180.dp)
+                                .height(220.dp)
                         )
                     }
                 }
@@ -805,7 +805,7 @@ fun PropertyFormDialog(
                         readOnly = false,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(190.dp)
+                            .height(250.dp)
                     )
 
                     Row(
