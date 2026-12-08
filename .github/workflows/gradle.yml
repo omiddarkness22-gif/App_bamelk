@@ -58,6 +58,11 @@ jobs:
       - name: Build Debug APK
         run: |
           rm -rf .gradle .kotlin app/build
+          rm -f app/src/main/java/com/example/data/Entities.kt \
+                app/src/main/java/com/example/data/BamelkDao.kt \
+                app/src/main/java/com/example/data/BamelkDatabase.kt \
+                app/src/main/java/com/example/data/BamelkRepository.kt
+          grep -rl "androidx\.room" app/src/main/java | xargs -r rm -f
           gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload Debug APK

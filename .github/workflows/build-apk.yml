@@ -38,7 +38,14 @@ jobs:
             exit 1
           fi
       - name: Build APK
-        run: gradle assembleDebug --no-daemon
+        run: |
+          rm -rf .gradle .kotlin app/build
+          rm -f app/src/main/java/com/example/data/Entities.kt \
+                app/src/main/java/com/example/data/BamelkDao.kt \
+                app/src/main/java/com/example/data/BamelkDatabase.kt \
+                app/src/main/java/com/example/data/BamelkRepository.kt
+          grep -rl "androidx\.room" app/src/main/java | xargs -r rm -f
+          gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: bamelk-apk
