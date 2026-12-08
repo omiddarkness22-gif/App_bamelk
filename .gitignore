@@ -121,3 +121,11 @@ dist/
 
 # Vitest coverage output
 coverage/
+
+# Android & Gradle build/cache outputs
+.gradle/
+.kotlin/
+.build-outputs/
+app/build/
+debug.keystore
+*.apk
