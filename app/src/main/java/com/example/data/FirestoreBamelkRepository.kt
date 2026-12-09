@@ -32,6 +32,8 @@ class FirestoreBamelkRepository(
     private val db: FirebaseFirestore,
     val preferences: SessionPreferences
 ) {
+    val appContext: Context get() = context
+
     constructor(context: Context, preferences: SessionPreferences) : this(
         context = context.applicationContext,
         db = FirebaseFirestore.getInstance(

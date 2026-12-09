@@ -1,5 +1,9 @@
 package com.example.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -89,6 +93,7 @@ import com.example.data.AuthHelper
 import com.example.data.FirestoreBamelkRepository
 import com.example.data.User
 import com.example.data.UserRole
+import com.example.notifications.BamelkNotificationHelper
 import com.example.ui.components.NotificationsBottomSheet
 import com.example.ui.components.ProductTourDialog
 import com.example.ui.screens.AuthScreen
@@ -165,6 +170,10 @@ fun BamelkRootApp(
         }
 
         val handleSignOut: () -> Unit = {
+            BamelkNotificationHelper.cancelPeriodicSync(context)
+            scope.launch {
+                repository.preferences.clearShownNotificationIds()
+            }
             AuthHelper.signOut(credentialManager = credentialManager, scope = scope)
         }
 
@@ -279,6 +288,24 @@ private fun AuthenticatedShell(
     val currentDestination = backStackEntry?.destination
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            BamelkNotificationHelper.ensureChannel(context)
+        }
+    }
+
+    LaunchedEffect(currentUser.id) {
+        BamelkNotificationHelper.schedulePeriodicSync(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !BamelkNotificationHelper.hasNotificationPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showTourDialog by remember { mutableStateOf(!uiState.hasCompletedTour) }

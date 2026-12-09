@@ -17,6 +17,7 @@ import com.example.data.PropertyStatus
 import com.example.data.User
 import com.example.data.UserPermissions
 import com.example.data.UserRole
+import com.example.notifications.BamelkNotificationHelper
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -189,6 +190,14 @@ class BamelkViewModel(
                         val msg = "فایل ملک \"${prop.title}\" به پایان مهلت ۳۰ روزه رسیده است. لطفاً تمدید یا حذف کنید."
                         repository.createNotificationIfMissing(user.id, msg, state.notifications)
                     }
+                val unreadUserNotifs = state.notifications.filter { it.userId == user.id && !it.read }
+                if (unreadUserNotifs.isNotEmpty()) {
+                    BamelkNotificationHelper.notifyUnreadIfNew(
+                        context = repository.appContext,
+                        preferences = repository.preferences,
+                        notifications = unreadUserNotifs
+                    )
+                }
             }
         }
     }

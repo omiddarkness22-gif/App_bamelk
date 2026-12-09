@@ -129,6 +129,11 @@ object AuthHelper {
             onAuthError("امکان باز کردن پنجره ورود گوگل در این صفحه وجود ندارد.")
             return
         }
+        val projectId = try {
+            com.google.firebase.FirebaseApp.getInstance().options.projectId ?: "نامشخص"
+        } catch (_: Throwable) {
+            "نامشخص"
+        }
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(signInOption)
@@ -138,15 +143,7 @@ object AuthHelper {
                 val cred = try {
                     credentialManager.getCredential(activityContext, request).credential
                 } catch (e: GetCredentialCancellationException) {
-                    val msg = e.errorMessage?.toString().orEmpty()
-                    val isExplicitCancel = msg.isBlank() ||
-                        msg.contains("cancel", ignoreCase = true) ||
-                        msg.contains("dismiss", ignoreCase = true)
-                    if (isExplicitCancel) {
-                        Log.w(TAG, "Google Sign-In cancelled by user: $msg", e)
-                        onAuthCancelled()
-                        return@launch
-                    }
+                    Log.w(TAG, "Primary Sign-In cancelled/aborted: ${e.errorMessage}", e)
                     throw e
                 } catch (e: GetCredentialException) {
                     // Fallback to GetGoogleIdOption with filter disabled if SignInWithGoogle fails on device
@@ -160,10 +157,11 @@ object AuthHelper {
                         .build()
                     try {
                         credentialManager.getCredential(activityContext, fallbackRequest).credential
-                    } catch (_: GetCredentialCancellationException) {
-                        onAuthCancelled()
-                        return@launch
+                    } catch (fallbackCancel: GetCredentialCancellationException) {
+                        Log.w(TAG, "Fallback Sign-In cancelled/aborted: ${fallbackCancel.errorMessage}", fallbackCancel)
+                        throw fallbackCancel
                     } catch (fallbackErr: Exception) {
+                        Log.e(TAG, "Both Sign-In flows failed: primary=${e.type}:${e.errorMessage}, fallback=${fallbackErr.message}")
                         throw e
                     }
                 }
@@ -178,12 +176,13 @@ object AuthHelper {
             } catch (e: GetCredentialCancellationException) {
                 Log.w(TAG, "Google Sign-In cancelled: ${e.message}", e)
                 val sha1 = getSigningSha1(activityContext)
+                val detail = e.errorMessage?.toString()?.takeIf { it.isNotBlank() } ?: "لغو یا خطای تایید امضای برنامه"
                 onAuthError(
                     buildString {
-                        append("ورود با گوگل متوقف شد: ")
-                        append(e.errorMessage ?: e.localizedMessage ?: "لغو توسط سیستم")
+                        append("ورود با گوگل انجام نشد: $detail")
+                        append("\nپروژه: $projectId")
                         if (!sha1.isNullOrBlank()) {
-                            append("\nSHA-1: $sha1")
+                            append("\nSHA-1 برنامه: $sha1")
                         }
                     }
                 )
@@ -196,16 +195,24 @@ object AuthHelper {
                 onAuthError(
                     buildString {
                         append("خطا در ورود گوگل: $detail")
-                        if (!sha1.isNullOrBlank() &&
-                            (detail.contains("28444") || detail.contains("16:") || detail.contains("10:") || detail.contains("developer", ignoreCase = true) || detail.contains("reauth", ignoreCase = true))
-                        ) {
+                        append("\nپروژه: $projectId")
+                        if (!sha1.isNullOrBlank()) {
                             append("\nSHA-1 برنامه: $sha1")
                         }
                     }
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "Google Sign-In failed", e)
-                onAuthError(e.localizedMessage ?: "ورود با حساب گوگل ناموفق بود.")
+                val sha1 = getSigningSha1(activityContext)
+                onAuthError(
+                    buildString {
+                        append(e.localizedMessage ?: "ورود با حساب گوگل ناموفق بود.")
+                        append("\nپروژه: $projectId")
+                        if (!sha1.isNullOrBlank()) {
+                            append("\nSHA-1 برنامه: $sha1")
+                        }
+                    }
+                )
             }
         }
     }
