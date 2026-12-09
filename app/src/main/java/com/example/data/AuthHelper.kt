@@ -38,7 +38,7 @@ object AuthHelper {
     }
 
     @Suppress("DEPRECATION")
-    private fun getSigningSha1(context: Context): String? {
+    fun getSigningSha1(context: Context): String? {
         return try {
             val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val info = context.packageManager.getPackageInfo(
@@ -56,7 +56,7 @@ object AuthHelper {
             val certBytes = signatures.firstOrNull()?.toByteArray() ?: return null
             val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
             digest.joinToString(":") { "%02X".format(it) }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -68,16 +68,22 @@ object AuthHelper {
         onUnauthenticated: () -> Unit,
         scope: CoroutineScope
     ) {
-        if (Firebase.auth.currentUser != null) {
+        val hasCurrentUser = try {
+            Firebase.auth.currentUser != null
+        } catch (_: Throwable) {
+            false
+        }
+        if (hasCurrentUser) {
             onAuthSuccess()
             return
         }
         val clientId = try {
             context.getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             onUnauthenticated()
             return
         }
+        val activityContext = context.findActivity() ?: context
         val googleIdOption = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(true)
             .setServerClientId(clientId)
@@ -88,7 +94,7 @@ object AuthHelper {
             .build()
         scope.launch {
             try {
-                val cred = credentialManager.getCredential(context, request).credential
+                val cred = credentialManager.getCredential(activityContext, request).credential
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                     Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -98,7 +104,7 @@ object AuthHelper {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 onUnauthenticated()
             }
         }

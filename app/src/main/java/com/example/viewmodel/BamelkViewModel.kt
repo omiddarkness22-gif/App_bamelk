@@ -81,40 +81,6 @@ class BamelkViewModel(
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastMessages = _toastMessages.asSharedFlow()
 
-    init {
-        bootstrapCurrentUser()
-        viewModelScope.launch {
-            uiState.collect { state ->
-                val user = state.currentUser ?: return@collect
-                if (state.streamError != null) return@collect
-                val thirtyDaysMillis = 30L * 24L * 60L * 60L * 1000L
-                val now = System.currentTimeMillis()
-                state.properties
-                    .filter {
-                        it.ownerId == user.id &&
-                            it.status == PropertyStatus.AVAILABLE &&
-                            (now - it.createdAt) >= thirtyDaysMillis
-                    }
-                    .forEach { prop ->
-                        val msg = "فایل ملک \"${prop.title}\" به پایان مهلت ۳۰ روزه رسیده است. لطفاً تمدید یا حذف کنید."
-                        repository.createNotificationIfMissing(user.id, msg, state.notifications)
-                    }
-            }
-        }
-    }
-
-    fun bootstrapCurrentUser() {
-        val firebaseUser = Firebase.auth.currentUser
-        if (firebaseUser == null || firebaseUser.uid != currentUserId) {
-            bootstrapState.value = Result.failure(IllegalStateException("نشست کاربری معتبر نیست."))
-            return
-        }
-        viewModelScope.launch {
-            bootstrapState.value = null
-            bootstrapState.value = repository.ensureCurrentUserBootstrapped(firebaseUser)
-        }
-    }
-
     val uiState: StateFlow<BamelkUiState> = bootstrapState
         .flatMapLatest { bootResult ->
             when {
@@ -204,6 +170,40 @@ class BamelkViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = BamelkUiState()
         )
+
+    init {
+        bootstrapCurrentUser()
+        viewModelScope.launch {
+            uiState.collect { state ->
+                val user = state.currentUser ?: return@collect
+                if (state.streamError != null) return@collect
+                val thirtyDaysMillis = 30L * 24L * 60L * 60L * 1000L
+                val now = System.currentTimeMillis()
+                state.properties
+                    .filter {
+                        it.ownerId == user.id &&
+                            it.status == PropertyStatus.AVAILABLE &&
+                            (now - it.createdAt) >= thirtyDaysMillis
+                    }
+                    .forEach { prop ->
+                        val msg = "فایل ملک \"${prop.title}\" به پایان مهلت ۳۰ روزه رسیده است. لطفاً تمدید یا حذف کنید."
+                        repository.createNotificationIfMissing(user.id, msg, state.notifications)
+                    }
+            }
+        }
+    }
+
+    fun bootstrapCurrentUser() {
+        val firebaseUser = Firebase.auth.currentUser
+        if (firebaseUser == null || firebaseUser.uid != currentUserId) {
+            bootstrapState.value = Result.failure(IllegalStateException("نشست کاربری معتبر نیست."))
+            return
+        }
+        viewModelScope.launch {
+            bootstrapState.value = null
+            bootstrapState.value = repository.ensureCurrentUserBootstrapped(firebaseUser)
+        }
+    }
 
     fun showToast(message: String) {
         _toastMessages.tryEmit(message)
