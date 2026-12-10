@@ -50,6 +50,8 @@ data class BamelkUiState(
     val notifications: List<AppNotification> = emptyList(),
     val hasCompletedTour: Boolean = false,
     val divarBotActive: Boolean = true,
+    val biometricLockEnabled: Boolean = false,
+    val hasPromptedBiometric: Boolean = false,
     val selectedConsultantFilterId: String? = null,
     val streamError: String? = null
 )
@@ -118,8 +120,10 @@ class BamelkViewModel(
                     combine(
                         coreFlow,
                         auxFlow,
-                        selectedConsultantFilterId
-                    ) { core, aux, filterId ->
+                        selectedConsultantFilterId,
+                        repository.preferences.biometricLockEnabled,
+                        repository.preferences.hasPromptedBiometric
+                    ) { core, aux, filterId, biometricEnabled, biometricPrompted ->
                         val allUsers = core.teamMembers.map { member ->
                             member.toUser(if (member.userId == currentUserId) core.profile else null)
                         }
@@ -147,6 +151,8 @@ class BamelkViewModel(
                             notifications = aux.notifications,
                             hasCompletedTour = aux.hasCompletedTour,
                             divarBotActive = aux.divarBotActive,
+                            biometricLockEnabled = biometricEnabled,
+                            hasPromptedBiometric = biometricPrompted,
                             selectedConsultantFilterId = filterId,
                             streamError = null
                         )
@@ -231,6 +237,18 @@ class BamelkViewModel(
     fun setDivarBotActive(active: Boolean) {
         viewModelScope.launch {
             repository.preferences.setDivarBotActive(active)
+        }
+    }
+
+    fun setBiometricLockEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.preferences.setBiometricLockEnabled(enabled)
+        }
+    }
+
+    fun setHasPromptedBiometric(prompted: Boolean) {
+        viewModelScope.launch {
+            repository.preferences.setHasPromptedBiometric(prompted)
         }
     }
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Map
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -60,7 +63,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -70,6 +75,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +96,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.data.AuthHelper
+import com.example.data.BiometricHelper
 import com.example.data.FirestoreBamelkRepository
 import com.example.data.User
 import com.example.data.UserRole
@@ -143,6 +150,8 @@ fun BamelkRootApp(
     val firebaseUser by repository.authStateFlow().collectAsStateWithLifecycle(
         initialValue = Firebase.auth.currentUser
     )
+    val biometricLockEnabled by repository.preferences.biometricLockEnabled
+        .collectAsStateWithLifecycle(initialValue = null)
 
     if (firebaseUser == null) {
         Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
@@ -155,6 +164,7 @@ fun BamelkRootApp(
     }
 
     val uid = firebaseUser!!.uid
+    val currentUserEmail = firebaseUser?.email.orEmpty()
     key(uid) {
         val viewModel: BamelkViewModel = viewModel(
             key = uid,
@@ -162,6 +172,14 @@ fun BamelkRootApp(
         )
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
+        var requiresBiometricUnlockOnLaunch by rememberSaveable(uid) { mutableStateOf<Boolean?>(null) }
+        var isBiometricUnlocked by rememberSaveable(uid) { mutableStateOf(false) }
+
+        LaunchedEffect(biometricLockEnabled) {
+            if (requiresBiometricUnlockOnLaunch == null && biometricLockEnabled != null) {
+                requiresBiometricUnlockOnLaunch = biometricLockEnabled
+            }
+        }
 
         LaunchedEffect(viewModel) {
             viewModel.toastMessages.collect { message ->
@@ -173,11 +191,42 @@ fun BamelkRootApp(
             BamelkNotificationHelper.cancelPeriodicSync(context)
             scope.launch {
                 repository.preferences.clearShownNotificationIds()
+                repository.preferences.setBiometricLockEnabled(false)
+                repository.preferences.setHasPromptedBiometric(false)
             }
             AuthHelper.signOut(credentialManager = credentialManager, scope = scope)
         }
 
         when {
+            biometricLockEnabled == null || requiresBiometricUnlockOnLaunch == null -> {
+                Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator()
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                text = "در حال بررسی امنیت حساب...",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                }
+            }
+
+            requiresBiometricUnlockOnLaunch == true && !isBiometricUnlocked -> {
+                BiometricUnlockScreen(
+                    userEmail = currentUserEmail,
+                    onUnlocked = { isBiometricUnlocked = true },
+                    onSignOut = handleSignOut
+                )
+            }
+
             !uiState.isInitialized -> {
                 Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
                     Box(
@@ -699,6 +748,9 @@ private fun AuthenticatedShell(
                         composable<SettingsRoute> {
                             SettingsScreen(
                                 currentUser = currentUser,
+                                biometricLockEnabled = uiState.biometricLockEnabled,
+                                onToggleBiometricLock = viewModel::setBiometricLockEnabled,
+                                onShowMessage = viewModel::showToast,
                                 onUpdateProfile = viewModel::updateProfile,
                                 onOpenTour = { showTourDialog = true },
                                 onLogout = onSignOut
@@ -731,5 +783,189 @@ private fun AuthenticatedShell(
                 showTourDialog = false
             }
         )
+    }
+
+    val biometricsAvailable = remember(context) { BiometricHelper.canUseBiometrics(context) }
+    if (!uiState.hasPromptedBiometric && !showTourDialog && !uiState.biometricLockEnabled && biometricsAvailable) {
+        AlertDialog(
+            onDismissRequest = { viewModel.setHasPromptedBiometric(true) },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Fingerprint,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = { Text("ورود سریع با اثر انگشت") },
+            text = {
+                Text(
+                    "آیا مایل هستید پس از ورود فعلی، در مراجعه‌های بعدی با اثر انگشت یا قفل صفحه گوشی وارد باملک شوید؟"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.setHasPromptedBiometric(true)
+                        BiometricHelper.authenticate(
+                            context = context,
+                            title = "فعال‌سازی ورود با اثر انگشت",
+                            subtitle = "برای فعال شدن ورود با اثر انگشت تایید کنید",
+                            onSuccess = {
+                                viewModel.setBiometricLockEnabled(true)
+                                viewModel.showToast("ورود با اثر انگشت فعال شد.")
+                            },
+                            onError = { err ->
+                                viewModel.showToast(err)
+                            }
+                        )
+                    },
+                    modifier = Modifier.testTag("biometric_optin_confirm_button")
+                ) {
+                    Text("بله، فعال کن")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.setHasPromptedBiometric(true) },
+                    modifier = Modifier.testTag("biometric_optin_dismiss_button")
+                ) {
+                    Text("فعلاً نه")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun BiometricUnlockScreen(
+    userEmail: String,
+    onUnlocked: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    val context = LocalContext.current
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val launchPrompt: () -> Unit = {
+        errorMessage = null
+        if (!BiometricHelper.canUseBiometrics(context)) {
+            errorMessage = "سنسور اثر انگشت یا قفل صفحه روی این گوشی در دسترس نیست. می‌توانید وارد تنظیمات گوشی شوید یا از حساب خارج شوید."
+        } else {
+            BiometricHelper.authenticate(
+                context = context,
+                title = "ورود به باملک با اثر انگشت",
+                subtitle = if (userEmail.isNotBlank()) {
+                    "تایید هویت برای حساب $userEmail"
+                } else {
+                    "برای باز کردن قفل برنامه اثر انگشت خود را اسکن کنید"
+                },
+                onSuccess = onUnlocked,
+                onError = { err -> errorMessage = err }
+            )
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        launchPrompt()
+    }
+
+    Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                modifier = Modifier.widthIn(max = 420.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(72.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Fingerprint,
+                                contentDescription = "اثر انگشت",
+                                modifier = Modifier.size(40.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "قفل اثر انگشت باملک",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Text(
+                        text = if (userEmail.isNotBlank()) {
+                            "برای دسترسی به اطلاعات حساب $userEmail اثر انگشت یا قفل دستگاه را تایید کنید."
+                        } else {
+                            "برای دسترسی به برنامه اثر انگشت یا قفل دستگاه را تایید کنید."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+
+                    if (!errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = errorMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    Button(
+                        onClick = launchPrompt,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("biometric_unlock_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Fingerprint,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("ورود با اثر انگشت")
+                    }
+
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("biometric_logout_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("خروج و تغییر حساب")
+                    }
+                }
+            }
+        }
     }
 }

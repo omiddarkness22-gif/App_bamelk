@@ -18,10 +18,14 @@ class SessionPreferences(private val context: Context) {
         val HAS_COMPLETED_TOUR = booleanPreferencesKey("has_completed_tour")
         val DIVAR_BOT_ACTIVE = booleanPreferencesKey("divar_bot_active")
         val SHOWN_NOTIFICATION_IDS = stringSetPreferencesKey("shown_notification_ids")
+        val BIOMETRIC_LOCK_ENABLED = booleanPreferencesKey("biometric_lock_enabled")
+        val HAS_PROMPTED_BIOMETRIC = booleanPreferencesKey("has_prompted_biometric")
     }
 
     val hasCompletedTour: Flow<Boolean> = context.dataStore.data.map { it[Keys.HAS_COMPLETED_TOUR] ?: false }
     val divarBotActive: Flow<Boolean> = context.dataStore.data.map { it[Keys.DIVAR_BOT_ACTIVE] ?: true }
+    val biometricLockEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.BIOMETRIC_LOCK_ENABLED] ?: false }
+    val hasPromptedBiometric: Flow<Boolean> = context.dataStore.data.map { it[Keys.HAS_PROMPTED_BIOMETRIC] ?: false }
 
     suspend fun setHasCompletedTour(completed: Boolean) {
         context.dataStore.edit { it[Keys.HAS_COMPLETED_TOUR] = completed }
@@ -29,6 +33,14 @@ class SessionPreferences(private val context: Context) {
 
     suspend fun setDivarBotActive(active: Boolean) {
         context.dataStore.edit { it[Keys.DIVAR_BOT_ACTIVE] = active }
+    }
+
+    suspend fun setBiometricLockEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BIOMETRIC_LOCK_ENABLED] = enabled }
+    }
+
+    suspend fun setHasPromptedBiometric(prompted: Boolean) {
+        context.dataStore.edit { it[Keys.HAS_PROMPTED_BIOMETRIC] = prompted }
     }
 
     suspend fun getShownNotificationIds(): Set<String> {

@@ -1,9 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.content.Intent
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Person
@@ -55,12 +54,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.BiometricHelper
 import com.example.data.User
 import com.example.notifications.BamelkNotificationHelper
 
 @Composable
 fun SettingsScreen(
     currentUser: User,
+    biometricLockEnabled: Boolean,
+    onToggleBiometricLock: (Boolean) -> Unit,
+    onShowMessage: (String) -> Unit,
     onUpdateProfile: (displayName: String, email: String, emailNotifications: Boolean) -> Unit,
     onOpenTour: () -> Unit,
     onLogout: () -> Unit,
@@ -76,11 +79,15 @@ fun SettingsScreen(
     var systemNotifEnabled by remember {
         mutableStateOf(BamelkNotificationHelper.hasNotificationPermission(context))
     }
+    var batteryUnrestricted by remember {
+        mutableStateOf(BamelkNotificationHelper.isIgnoringBatteryOptimizations(context))
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 systemNotifEnabled = BamelkNotificationHelper.hasNotificationPermission(context)
+                batteryUnrestricted = BamelkNotificationHelper.isIgnoringBatteryOptimizations(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -218,15 +225,103 @@ fun SettingsScreen(
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !systemNotifEnabled) {
                                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
-                                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                }
-                                runCatching { context.startActivity(intent) }
+                                BamelkNotificationHelper.openNotificationSettings(context)
                             }
                         },
                         modifier = Modifier.fillMaxWidth().testTag("settings_system_notifications_button")
                     ) {
                         Text(if (systemNotifEnabled) "تنظیمات اعلان در سیستم" else "فعال‌سازی اعلان سیستمی")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            BamelkNotificationHelper.openBatteryOptimizationSettings(context)
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("settings_battery_optimization_button")
+                    ) {
+                        Text(
+                            if (batteryUnrestricted) {
+                                "باتری پس‌زمینه: بدون محدودیت (تنظیم مجدد)"
+                            } else {
+                                "تنظیم باتری پس‌زمینه (بدون محدودیت)"
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Biometric Unlock Card
+        item {
+            val biometricsAvailable = remember(context) { BiometricHelper.canUseBiometrics(context) }
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Fingerprint,
+                            contentDescription = null,
+                            tint = if (biometricLockEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "قفل و ورود با اثر انگشت",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = if (biometricsAvailable) {
+                            "پس از ورود اول به حساب، در اجراهای بعدی می‌توانید با اثر انگشت یا قفل گوشی وارد برنامه شوید."
+                        } else {
+                            "در این دستگاه اثر انگشت یا قفل صفحه تنظیم نشده است."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (biometricLockEnabled) "ورود با اثر انگشت فعال است" else "فعال‌سازی ورود با اثر انگشت",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Switch(
+                            checked = biometricLockEnabled,
+                            onCheckedChange = { shouldEnable ->
+                                if (shouldEnable) {
+                                    if (!BiometricHelper.canUseBiometrics(context)) {
+                                        onShowMessage("اثر انگشت یا قفل صفحه روی گوشی تنظیم نشده است.")
+                                    } else {
+                                        BiometricHelper.authenticate(
+                                            context = context,
+                                            title = "فعال‌سازی ورود با اثر انگشت",
+                                            subtitle = "برای فعال شدن قفل برنامه اثر انگشت خود را تایید کنید",
+                                            onSuccess = {
+                                                onToggleBiometricLock(true)
+                                                onShowMessage("ورود با اثر انگشت فعال شد.")
+                                            },
+                                            onError = { err ->
+                                                onShowMessage(err)
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    onToggleBiometricLock(false)
+                                    onShowMessage("ورود با اثر انگشت غیرفعال شد.")
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_biometric_switch")
+                        )
                     }
                 }
             }
