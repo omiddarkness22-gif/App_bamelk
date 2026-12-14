@@ -7,8 +7,12 @@ enum class UserRole(val labelFa: String) {
     CONSULTANT("مشاور");
 
     companion object {
-        fun fromString(value: String): UserRole =
-            entries.firstOrNull { it.name == value } ?: CONSULTANT
+        fun fromString(value: String): UserRole {
+            val clean = value.trim()
+            return entries.firstOrNull {
+                it.name.equals(clean, ignoreCase = true) || it.labelFa == clean
+            } ?: CONSULTANT
+        }
     }
 }
 
@@ -19,8 +23,12 @@ enum class PropertyType(val labelFa: String) {
     SHOP("مغازه");
 
     companion object {
-        fun fromString(value: String): PropertyType =
-            entries.firstOrNull { it.name == value || it.labelFa == value } ?: APARTMENT
+        fun fromString(value: String): PropertyType {
+            val clean = value.trim()
+            return entries.firstOrNull {
+                it.name.equals(clean, ignoreCase = true) || it.labelFa == clean
+            } ?: APARTMENT
+        }
     }
 }
 
@@ -29,8 +37,12 @@ enum class TransactionType(val labelFa: String) {
     RENT("اجاره");
 
     companion object {
-        fun fromString(value: String): TransactionType =
-            entries.firstOrNull { it.name == value || it.labelFa == value } ?: SALE
+        fun fromString(value: String): TransactionType {
+            val clean = value.trim()
+            return entries.firstOrNull {
+                it.name.equals(clean, ignoreCase = true) || it.labelFa == clean
+            } ?: SALE
+        }
     }
 }
 
@@ -40,8 +52,12 @@ enum class PropertyStatus(val labelFa: String) {
     RENTED("اجاره رفته");
 
     companion object {
-        fun fromString(value: String): PropertyStatus =
-            entries.firstOrNull { it.name == value } ?: AVAILABLE
+        fun fromString(value: String): PropertyStatus {
+            val clean = value.trim()
+            return entries.firstOrNull {
+                it.name.equals(clean, ignoreCase = true) || it.labelFa == clean
+            } ?: AVAILABLE
+        }
     }
 }
 

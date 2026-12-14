@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -90,6 +91,7 @@ fun BuyerDetailsDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth()
@@ -147,6 +149,7 @@ fun BuyerDetailsDialog(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                         color = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.fillMaxWidth()
@@ -224,6 +227,7 @@ fun BuyerDetailsDialog(
                     } else {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.fillMaxWidth()
@@ -315,6 +319,7 @@ fun BuyerDetailsDialog(
                         myNotes.forEach { note ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.fillMaxWidth()
@@ -329,6 +334,7 @@ fun BuyerDetailsDialog(
                                             note.stage?.let { st ->
                                                 Surface(
                                                     shape = RoundedCornerShape(6.dp),
+                                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                                                     color = MaterialTheme.colorScheme.primaryContainer,
                                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                                 ) {
@@ -397,6 +403,7 @@ fun BuyerFormDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth()
@@ -520,20 +527,29 @@ fun BuyerFormDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("متقاضی خصوصی", style = MaterialTheme.typography.labelLarge)
-                            Text(
-                                "در صورت فعال بودن، همکاران این متقاضی را نمی‌بینند.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("متقاضی خصوصی", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    "در صورت فعال بودن، همکاران این متقاضی را نمی‌بینند.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
                         }
-                        Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
                     }
                 }
 

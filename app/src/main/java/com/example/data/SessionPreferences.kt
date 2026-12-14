@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -13,19 +14,56 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "bamelk_prefs")
 
+data class CloudflareSession(
+    val baseUrl: String = SessionPreferences.DEFAULT_CLOUDFLARE_BASE_URL,
+    val token: String = "",
+    val userId: String = "",
+    val username: String = ""
+) {
+    val isAuthenticated: Boolean
+        get() = baseUrl.isNotBlank() && token.isNotBlank() && userId.isNotBlank()
+}
+
 class SessionPreferences(private val context: Context) {
+    companion object {
+        const val DEFAULT_CLOUDFLARE_BASE_URL = "https://app-api.bamelkdez.ir"
+    }
+
     private object Keys {
         val HAS_COMPLETED_TOUR = booleanPreferencesKey("has_completed_tour")
         val DIVAR_BOT_ACTIVE = booleanPreferencesKey("divar_bot_active")
         val SHOWN_NOTIFICATION_IDS = stringSetPreferencesKey("shown_notification_ids")
         val BIOMETRIC_LOCK_ENABLED = booleanPreferencesKey("biometric_lock_enabled")
         val HAS_PROMPTED_BIOMETRIC = booleanPreferencesKey("has_prompted_biometric")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val BACKEND_MODE = stringPreferencesKey("backend_mode")
+        val CLOUDFLARE_BASE_URL = stringPreferencesKey("cloudflare_base_url")
+        val CLOUDFLARE_AUTH_TOKEN = stringPreferencesKey("cloudflare_auth_token")
+        val CLOUDFLARE_USER_ID = stringPreferencesKey("cloudflare_user_id")
+        val CLOUDFLARE_USERNAME = stringPreferencesKey("cloudflare_username")
     }
 
     val hasCompletedTour: Flow<Boolean> = context.dataStore.data.map { it[Keys.HAS_COMPLETED_TOUR] ?: false }
     val divarBotActive: Flow<Boolean> = context.dataStore.data.map { it[Keys.DIVAR_BOT_ACTIVE] ?: true }
     val biometricLockEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.BIOMETRIC_LOCK_ENABLED] ?: false }
     val hasPromptedBiometric: Flow<Boolean> = context.dataStore.data.map { it[Keys.HAS_PROMPTED_BIOMETRIC] ?: false }
+    val themeMode: Flow<String> = context.dataStore.data.map { it[Keys.THEME_MODE] ?: "dark" }
+    val backendMode: Flow<String> = context.dataStore.data.map { it[Keys.BACKEND_MODE] ?: "cloudflare" }
+    val cloudflareBaseUrl: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.CLOUDFLARE_BASE_URL]?.takeIf { it.isNotBlank() } ?: DEFAULT_CLOUDFLARE_BASE_URL
+    }
+    val cloudflareSession: Flow<CloudflareSession> = context.dataStore.data.map { prefs ->
+        CloudflareSession(
+            baseUrl = prefs[Keys.CLOUDFLARE_BASE_URL]?.takeIf { it.isNotBlank() } ?: DEFAULT_CLOUDFLARE_BASE_URL,
+            token = prefs[Keys.CLOUDFLARE_AUTH_TOKEN] ?: "",
+            userId = prefs[Keys.CLOUDFLARE_USER_ID] ?: "",
+            username = prefs[Keys.CLOUDFLARE_USERNAME] ?: ""
+        )
+    }
+
+    suspend fun getCloudflareSessionNow(): CloudflareSession = cloudflareSession.first()
+
+    suspend fun getBackendModeNow(): String = backendMode.first()
 
     suspend fun setHasCompletedTour(completed: Boolean) {
         context.dataStore.edit { it[Keys.HAS_COMPLETED_TOUR] = completed }
@@ -41,6 +79,36 @@ class SessionPreferences(private val context: Context) {
 
     suspend fun setHasPromptedBiometric(prompted: Boolean) {
         context.dataStore.edit { it[Keys.HAS_PROMPTED_BIOMETRIC] = prompted }
+    }
+
+    suspend fun setThemeMode(mode: String) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode }
+    }
+
+    suspend fun setBackendMode(mode: String) {
+        context.dataStore.edit { it[Keys.BACKEND_MODE] = mode }
+    }
+
+    suspend fun setCloudflareBaseUrl(url: String) {
+        context.dataStore.edit { it[Keys.CLOUDFLARE_BASE_URL] = url.trim().trimEnd('/') }
+    }
+
+    suspend fun saveCloudflareSession(baseUrl: String, token: String, userId: String, username: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.BACKEND_MODE] = "cloudflare"
+            prefs[Keys.CLOUDFLARE_BASE_URL] = baseUrl.trim().trimEnd('/')
+            prefs[Keys.CLOUDFLARE_AUTH_TOKEN] = token
+            prefs[Keys.CLOUDFLARE_USER_ID] = userId
+            prefs[Keys.CLOUDFLARE_USERNAME] = username
+        }
+    }
+
+    suspend fun clearCloudflareAuth() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.CLOUDFLARE_AUTH_TOKEN)
+            prefs.remove(Keys.CLOUDFLARE_USER_ID)
+            prefs.remove(Keys.CLOUDFLARE_USERNAME)
+        }
     }
 
     suspend fun getShownNotificationIds(): Set<String> {

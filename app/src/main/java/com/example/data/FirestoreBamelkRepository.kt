@@ -30,9 +30,13 @@ import java.util.UUID
 class FirestoreBamelkRepository(
     private val context: Context,
     private val db: FirebaseFirestore,
-    val preferences: SessionPreferences
-) {
-    val appContext: Context get() = context
+    override val preferences: SessionPreferences
+) : BamelkRepository {
+    override val appContext: Context get() = context
+    override val backendMode: BackendMode = BackendMode.FIREBASE
+
+    @Volatile
+    private var resolvedUserRole: UserRole = UserRole.CONSULTANT
 
     constructor(context: Context, preferences: SessionPreferences) : this(
         context = context.applicationContext,
@@ -46,6 +50,65 @@ class FirestoreBamelkRepository(
 
     companion object {
         const val BOOTSTRAP_ADMIN_EMAIL = "omid.darkness22@gmail.com"
+    }
+
+    override suspend fun initializeUser(uid: String): Result<Unit> {
+        val firebaseUser = auth.currentUser
+        if (firebaseUser == null || firebaseUser.uid != uid) {
+            return Result.failure(IllegalStateException("نشست کاربری گوگل معتبر نیست."))
+        }
+        return ensureCurrentUserBootstrapped(firebaseUser).map { role ->
+            resolvedUserRole = role
+        }
+    }
+
+    override fun observeSnapshot(uid: String): Flow<BamelkRemoteSnapshot> {
+        val isAdmin = resolvedUserRole == UserRole.ADMIN
+        val coreFlow = combine(
+            observeUserProfile(uid),
+            observeTeamDirectory(uid, isAdmin),
+            observeProperties(uid, isAdmin),
+            observeBuyers(uid, isAdmin),
+            observeAppointments(uid, isAdmin)
+        ) { profile, team, props, buyers, appts ->
+            val allUsers = team.map { member ->
+                member.toUser(if (member.userId == uid) profile else null)
+            }
+            val selfUser = allUsers.firstOrNull { it.id == uid } ?: profile?.let { p ->
+                User(
+                    id = uid,
+                    name = p.displayName,
+                    displayName = p.displayName,
+                    email = p.email,
+                    role = if (isAdmin) UserRole.ADMIN else UserRole.CONSULTANT,
+                    emailNotificationsEnabled = p.emailNotificationsEnabled,
+                    dismissedMatches = p.dismissedMatches
+                )
+            }
+            BamelkRemoteSnapshot(
+                currentUser = selfUser,
+                users = allUsers,
+                teamMembers = team,
+                properties = props,
+                buyers = buyers,
+                appointments = appts,
+                messages = emptyList(),
+                buyerNotes = emptyList(),
+                notifications = emptyList()
+            )
+        }
+        return combine(
+            coreFlow,
+            observeMessages(uid),
+            observeBuyerNotes(uid),
+            observeNotifications(uid)
+        ) { core, msgs, notes, notifs ->
+            core.copy(
+                messages = msgs,
+                buyerNotes = notes,
+                notifications = notifs
+            )
+        }
     }
 
     private fun requireUserId(): String {
@@ -341,7 +404,7 @@ class FirestoreBamelkRepository(
     }
 
     // --- Images ---
-    suspend fun copyImageUriToAppStorage(uri: Uri): String? = withContext(Dispatchers.IO) {
+    override suspend fun copyImageUriToAppStorage(uri: Uri): String? = withContext(Dispatchers.IO) {
         runCatching {
             val imagesDir = File(context.filesDir, "property_images")
             if (!imagesDir.exists()) imagesDir.mkdirs()
@@ -357,7 +420,7 @@ class FirestoreBamelkRepository(
     }
 
     // --- Properties ---
-    suspend fun addProperty(property: Property, currentUser: User, allUsers: List<User>): Result<Unit> {
+    override suspend fun addProperty(property: Property, currentUser: User, allUsers: List<User>): Result<Unit> {
         var docPath = "properties/${property.id}"
         return try {
             val uid = requireUserId()
@@ -405,7 +468,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun updateProperty(property: Property, allUsers: List<User>): Result<Unit> {
+    override suspend fun updateProperty(property: Property, allUsers: List<User>): Result<Unit> {
         var docPath = "properties/${property.id}"
         return try {
             val uid = requireUserId()
@@ -497,7 +560,7 @@ class FirestoreBamelkRepository(
         return raw.filterValues { it != null }.mapValues { it.value!! }
     }
 
-    suspend fun deleteProperty(propertyId: String): Result<Unit> {
+    override suspend fun deleteProperty(propertyId: String): Result<Unit> {
         var docPath = "properties/$propertyId"
         return try {
             val uid = requireUserId()
@@ -519,7 +582,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun renewProperty(propertyId: String): Result<Unit> {
+    override suspend fun renewProperty(propertyId: String): Result<Unit> {
         var docPath = "properties/$propertyId"
         return try {
             requireUserId()
@@ -542,7 +605,7 @@ class FirestoreBamelkRepository(
     }
 
     // --- Buyers ---
-    suspend fun addBuyer(buyer: Buyer, currentUser: User, allUsers: List<User>): Result<Unit> {
+    override suspend fun addBuyer(buyer: Buyer, currentUser: User, allUsers: List<User>): Result<Unit> {
         var docPath = "buyers/${buyer.id}"
         return try {
             val uid = requireUserId()
@@ -584,7 +647,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun updateBuyer(buyer: Buyer, allUsers: List<User>): Result<Unit> {
+    override suspend fun updateBuyer(buyer: Buyer, allUsers: List<User>): Result<Unit> {
         var docPath = "buyers/${buyer.id}"
         return try {
             val uid = requireUserId()
@@ -651,7 +714,7 @@ class FirestoreBamelkRepository(
         return raw.filterValues { it != null }.mapValues { it.value!! }
     }
 
-    suspend fun deleteBuyer(buyerId: String): Result<Unit> {
+    override suspend fun deleteBuyer(buyerId: String): Result<Unit> {
         var docPath = "buyers/$buyerId"
         return try {
             val uid = requireUserId()
@@ -673,7 +736,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun setAllBuyersDivarMonitored(myBuyers: List<Buyer>, monitored: Boolean): Result<Unit> {
+    override suspend fun setAllBuyersDivarMonitored(myBuyers: List<Buyer>, monitored: Boolean): Result<Unit> {
         val docPath = "buyers"
         return try {
             val uid = requireUserId()
@@ -701,7 +764,7 @@ class FirestoreBamelkRepository(
     }
 
     // --- Buyer Notes ---
-    suspend fun addBuyerNote(note: BuyerPrivateNote): Result<Unit> {
+    override suspend fun addBuyerNote(note: BuyerPrivateNote): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauth"}/buyer_notes/${note.id}"
         return try {
             val uid = requireUserId()
@@ -731,7 +794,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun deleteBuyerNote(noteId: String): Result<Unit> {
+    override suspend fun deleteBuyerNote(noteId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauth"}/buyer_notes/$noteId"
         return try {
             val uid = requireUserId()
@@ -750,7 +813,7 @@ class FirestoreBamelkRepository(
     }
 
     // --- Appointments ---
-    suspend fun addAppointment(appointment: Appointment, currentUser: User, allUsers: List<User>): Result<Unit> {
+    override suspend fun addAppointment(appointment: Appointment, currentUser: User, allUsers: List<User>): Result<Unit> {
         var docPath = "appointments/${appointment.id}"
         return try {
             val uid = requireUserId()
@@ -787,7 +850,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun deleteAppointment(appointmentId: String): Result<Unit> {
+    override suspend fun deleteAppointment(appointmentId: String): Result<Unit> {
         var docPath = "appointments/$appointmentId"
         return try {
             requireUserId()
@@ -805,7 +868,7 @@ class FirestoreBamelkRepository(
     }
 
     // --- Chat ---
-    suspend fun sendMessage(message: ChatMessage, currentUser: User): Result<Unit> {
+    override suspend fun sendMessage(message: ChatMessage, currentUser: User): Result<Unit> {
         var docPath = "chat_messages/${message.id}"
         return try {
             val uid = requireUserId()
@@ -841,7 +904,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun markMessagesAsRead(unreadMessages: List<ChatMessage>): Result<Unit> {
+    override suspend fun markMessagesAsRead(partnerId: String, unreadMessages: List<ChatMessage>): Result<Unit> {
         val docPath = "chat_messages"
         return try {
             val uid = requireUserId()
@@ -869,7 +932,7 @@ class FirestoreBamelkRepository(
     }
 
     // --- User Profile & Matches ---
-    suspend fun updateProfile(
+    override suspend fun updateProfile(
         displayName: String,
         email: String,
         emailNotificationsEnabled: Boolean
@@ -905,7 +968,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun dismissMatch(currentDismissed: List<String>, matchId: String): Result<Unit> {
+    override suspend fun dismissMatch(currentDismissed: List<String>, matchId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauth"}"
         return try {
             val uid = requireUserId()
@@ -928,7 +991,7 @@ class FirestoreBamelkRepository(
     }
 
     // --- Admin Team Management ---
-    suspend fun updateTeamMemberPermissions(
+    override suspend fun updateTeamMemberPermissions(
         targetUser: User,
         permissions: UserPermissions,
         allMembers: List<FirestoreTeamMember>,
@@ -1006,7 +1069,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun updateTeamMemberRole(targetUser: User, newRole: UserRole): Result<Unit> {
+    override suspend fun updateTeamMemberRole(targetUser: User, newRole: UserRole): Result<Unit> {
         var docPath = "team_directory/${targetUser.id}"
         return try {
             val uid = requireUserId()
@@ -1048,7 +1111,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun deleteConsultant(
+    override suspend fun deleteConsultant(
         consultantId: String,
         adminId: String,
         consultantProperties: List<Property>,
@@ -1126,7 +1189,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun createNotificationIfMissing(
+    override suspend fun createNotificationIfMissing(
         userId: String,
         text: String,
         existing: List<AppNotification>
@@ -1160,7 +1223,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun markNotificationAsRead(notificationId: String): Result<Unit> {
+    override suspend fun markNotificationAsRead(notificationId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauth"}/notifications/$notificationId"
         return try {
             val uid = requireUserId()
@@ -1183,7 +1246,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun markAllNotificationsAsRead(notifications: List<AppNotification>): Result<Unit> {
+    override suspend fun markAllNotificationsAsRead(notifications: List<AppNotification>): Result<Unit> {
         val uid = auth.currentUser?.uid ?: "unauth"
         val docPath = "users/$uid/notifications"
         return try {
@@ -1208,7 +1271,7 @@ class FirestoreBamelkRepository(
         }
     }
 
-    suspend fun deleteAllNotifications(notifications: List<AppNotification>): Result<Unit> {
+    override suspend fun deleteAllNotifications(notifications: List<AppNotification>): Result<Unit> {
         val uid = auth.currentUser?.uid ?: "unauth"
         val docPath = "users/$uid/notifications"
         return try {

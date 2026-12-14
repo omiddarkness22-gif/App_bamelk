@@ -3,7 +3,9 @@ package com.example.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -108,6 +110,7 @@ fun PropertyDetailsDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth()
@@ -186,6 +189,7 @@ fun PropertyDetailsDialog(
                                 .fillMaxWidth()
                                 .height(210.dp)
                                 .clip(RoundedCornerShape(16.dp))
+                                .border(1.25.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                         ) {
                             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                                 val imgPath = property.images[page]
@@ -225,6 +229,7 @@ fun PropertyDetailsDialog(
                     // Price & Transaction Chips
                     Surface(
                         shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                         color = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.fillMaxWidth()
@@ -298,6 +303,7 @@ fun PropertyDetailsDialog(
                             specs.forEach { (k, v) ->
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ) {
@@ -323,6 +329,7 @@ fun PropertyDetailsDialog(
                             amenities.forEach { item ->
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
                                     color = MaterialTheme.colorScheme.secondaryContainer
                                 ) {
                                     Text(
@@ -353,6 +360,7 @@ fun PropertyDetailsDialog(
                     // Owner contact masking
                     Surface(
                         shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.fillMaxWidth()
@@ -484,6 +492,7 @@ fun PropertyFormDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth()
@@ -778,6 +787,7 @@ fun PropertyFormDialog(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .clip(RoundedCornerShape(10.dp))
+                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
                                     )
                                     IconButton(
                                         onClick = { images = images.filterNot { it == imgPath } },
@@ -808,20 +818,29 @@ fun PropertyFormDialog(
                             .height(250.dp)
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("فایل خصوصی", style = MaterialTheme.typography.labelLarge)
-                            Text(
-                                "در صورت فعال بودن، همکاران این فایل را نمی‌بینند.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("فایل خصوصی", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    "در صورت فعال بودن، همکاران این فایل را نمی‌بینند.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
                         }
-                        Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
                     }
                 }
 

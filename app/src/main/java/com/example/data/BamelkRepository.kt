@@ -2,271 +2,95 @@ package com.example.data
 
 import android.content.Context
 import android.net.Uri
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.security.MessageDigest
-import java.util.UUID
 
-class BamelkRepository(
-    private val context: Context,
-    private val dao: BamelkDao,
+enum class BackendMode(val key: String, val labelFa: String) {
+    FIREBASE("firebase", "سرور ابری فایربیس"),
+    CLOUDFLARE("cloudflare", "سرور کلادفلر D1");
+
+    companion object {
+        fun fromKey(key: String?): BackendMode =
+            entries.firstOrNull { it.key == key } ?: CLOUDFLARE
+    }
+}
+
+data class ActiveAuthSession(
+    val mode: BackendMode,
+    val userId: String,
+    val accountLabel: String,
+    val cloudflareBaseUrl: String = ""
+)
+
+data class BamelkRemoteSnapshot(
+    val currentUser: User?,
+    val users: List<User>,
+    val teamMembers: List<FirestoreTeamMember>,
+    val properties: List<Property>,
+    val buyers: List<Buyer>,
+    val appointments: List<Appointment>,
+    val messages: List<ChatMessage>,
+    val buyerNotes: List<BuyerPrivateNote>,
+    val notifications: List<AppNotification>
+)
+
+interface BamelkRepository {
+    val appContext: Context
     val preferences: SessionPreferences
-) {
-    val users: Flow<List<User>> = dao.observeUsers().map { list -> list.map { it.toDomain() } }
-    val properties: Flow<List<Property>> = dao.observeProperties().map { list -> list.map { it.toDomain() } }
-    val buyers: Flow<List<Buyer>> = dao.observeBuyers().map { list -> list.map { it.toDomain() } }
-    val appointments: Flow<List<Appointment>> = dao.observeAppointments().map { list -> list.map { it.toDomain() } }
-    val messages: Flow<List<ChatMessage>> = dao.observeMessages().map { list -> list.map { it.toDomain() } }
-    val buyerNotes: Flow<List<BuyerPrivateNote>> = dao.observeBuyerNotes().map { list -> list.map { it.toDomain() } }
-    val notifications: Flow<List<AppNotification>> = dao.observeNotifications().map { list -> list.map { it.toDomain() } }
+    val backendMode: BackendMode
 
-    private fun hashPassword(password: String): String {
-        val bytes = MessageDigest.getInstance("SHA-256").digest(password.toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
-    }
+    suspend fun initializeUser(uid: String): Result<Unit>
+    fun observeSnapshot(uid: String): Flow<BamelkRemoteSnapshot>
+    suspend fun syncNow(): Result<Unit> = Result.success(Unit)
 
-    suspend fun needsInitialSetup(): Boolean = dao.getUserCount() == 0
+    suspend fun copyImageUriToAppStorage(uri: Uri): String?
 
-    suspend fun registerFirstAdmin(
-        username: String,
-        email: String,
-        displayName: String,
-        password: String
-    ): Result<User> {
-        if (dao.getUserCount() > 0) {
-            return Result.failure(IllegalStateException("ادمین اولیه قبلاً ثبت شده است."))
-        }
-        val cleanName = username.trim()
-        val cleanEmail = email.trim()
-        if (cleanName.isEmpty() || password.length < 8) {
-            return Result.failure(IllegalArgumentException("نام کاربری الزامی و رمز عبور باید حداقل ۸ کاراکتر باشد."))
-        }
-        val user = User(
-            id = UUID.randomUUID().toString(),
-            name = cleanName,
-            displayName = displayName.ifBlank { cleanName },
-            email = cleanEmail.ifBlank { cleanName },
-            role = UserRole.ADMIN,
-            createdAt = System.currentTimeMillis()
-        )
-        dao.upsertUser(UserEntity.fromDomain(user, hashPassword(password)))
-        return Result.success(user)
-    }
+    suspend fun addProperty(property: Property, currentUser: User, allUsers: List<User>): Result<Unit>
+    suspend fun updateProperty(property: Property, allUsers: List<User>): Result<Unit>
+    suspend fun deleteProperty(propertyId: String): Result<Unit>
+    suspend fun renewProperty(propertyId: String): Result<Unit>
 
-    suspend fun login(identifier: String, password: String): Result<User> {
-        val entity = dao.findUserByIdentifier(identifier.trim())
-            ?: return Result.failure(IllegalArgumentException("نام کاربری/ایمیل یا رمز عبور اشتباه است."))
-        if (entity.passwordHash != hashPassword(password)) {
-            return Result.failure(IllegalArgumentException("نام کاربری/ایمیل یا رمز عبور اشتباه است."))
-        }
-        preferences.setLoggedInUserId(entity.id)
-        return Result.success(entity.toDomain())
-    }
+    suspend fun addBuyer(buyer: Buyer, currentUser: User, allUsers: List<User>): Result<Unit>
+    suspend fun updateBuyer(buyer: Buyer, allUsers: List<User>): Result<Unit>
+    suspend fun deleteBuyer(buyerId: String): Result<Unit>
+    suspend fun setAllBuyersDivarMonitored(myBuyers: List<Buyer>, monitored: Boolean): Result<Unit>
 
-    suspend fun logout() {
-        preferences.setLoggedInUserId(null)
-    }
+    suspend fun addBuyerNote(note: BuyerPrivateNote): Result<Unit>
+    suspend fun deleteBuyerNote(noteId: String): Result<Unit>
 
-    suspend fun updateUser(updatedUser: User) {
-        val existing = dao.getUserById(updatedUser.id) ?: return
-        dao.upsertUser(UserEntity.fromDomain(updatedUser, existing.passwordHash))
-    }
+    suspend fun addAppointment(appointment: Appointment, currentUser: User, allUsers: List<User>): Result<Unit>
+    suspend fun deleteAppointment(appointmentId: String): Result<Unit>
 
-    suspend fun updateUserPassword(userId: String, oldPass: String, newPass: String): Result<Unit> {
-        val existing = dao.getUserById(userId)
-            ?: return Result.failure(IllegalStateException("کاربر یافت نشد."))
-        if (existing.passwordHash != hashPassword(oldPass)) {
-            return Result.failure(IllegalArgumentException("رمز عبور فعلی اشتباه است."))
-        }
-        if (newPass.length < 8) {
-            return Result.failure(IllegalArgumentException("رمز عبور جدید باید حداقل ۸ کاراکتر باشد."))
-        }
-        dao.upsertUser(existing.copy(passwordHash = hashPassword(newPass)))
-        return Result.success(Unit)
-    }
+    suspend fun sendMessage(message: ChatMessage, currentUser: User): Result<Unit>
+    suspend fun markMessagesAsRead(partnerId: String, unreadMessages: List<ChatMessage>): Result<Unit>
 
-    suspend fun addConsultant(
-        username: String,
-        email: String,
-        displayName: String,
-        password: String
-    ): Result<User> {
-        if (dao.findUserByIdentifier(username.trim()) != null) {
-            return Result.failure(IllegalArgumentException("این نام کاربری یا ایمیل قبلاً ثبت شده است."))
-        }
-        if (password.length < 8) {
-            return Result.failure(IllegalArgumentException("رمز عبور باید حداقل ۸ کاراکتر باشد."))
-        }
-        val consultant = User(
-            id = UUID.randomUUID().toString(),
-            name = username.trim(),
-            displayName = displayName.trim(),
-            email = email.trim(),
-            role = UserRole.CONSULTANT,
-            createdAt = System.currentTimeMillis()
-        )
-        dao.upsertUser(UserEntity.fromDomain(consultant, hashPassword(password)))
-        return Result.success(consultant)
-    }
+    suspend fun updateProfile(displayName: String, email: String, emailNotificationsEnabled: Boolean): Result<Unit>
+    suspend fun dismissMatch(currentDismissed: List<String>, matchId: String): Result<Unit>
 
-    suspend fun deleteConsultant(consultantId: String, adminId: String) {
-        dao.transferPropertiesOwner(consultantId, adminId)
-        dao.transferBuyersOwner(consultantId, adminId)
-        dao.deleteUserById(consultantId)
-    }
+    suspend fun updateTeamMemberPermissions(
+        targetUser: User,
+        permissions: UserPermissions,
+        allMembers: List<FirestoreTeamMember>,
+        allProperties: List<Property>,
+        allBuyers: List<Buyer>
+    ): Result<Unit>
 
-    suspend fun dismissMatch(userId: String, matchId: String) {
-        val existing = dao.getUserById(userId) ?: return
-        val domain = existing.toDomain()
-        if (!domain.dismissedMatches.contains(matchId)) {
-            val updated = domain.copy(dismissedMatches = domain.dismissedMatches + matchId)
-            dao.upsertUser(UserEntity.fromDomain(updated, existing.passwordHash))
-        }
-    }
+    suspend fun updateTeamMemberRole(targetUser: User, newRole: UserRole): Result<Unit>
 
-    // --- Properties ---
-    suspend fun copyImageUriToAppStorage(uri: Uri): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val imagesDir = File(context.filesDir, "property_images")
-            if (!imagesDir.exists()) imagesDir.mkdirs()
-            val fileName = "prop_${UUID.randomUUID()}.jpg"
-            val destFile = File(imagesDir, fileName)
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                destFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            }
-            destFile.absolutePath
-        }.getOrNull()
-    }
+    suspend fun deleteConsultant(
+        consultantId: String,
+        adminId: String,
+        consultantProperties: List<Property>,
+        consultantBuyers: List<Buyer>,
+        remainingUsers: List<User>
+    ): Result<Unit>
 
-    suspend fun addProperty(property: Property, currentUser: User, allUsers: List<User>) {
-        dao.upsertProperty(PropertyEntity.fromDomain(property))
-        val senderName = currentUser.displayName.ifBlank { currentUser.name }
-        val notifText = "ملک جدید \"${property.title}\" توسط $senderName ثبت شد."
-        allUsers.filter { it.id != currentUser.id }.forEach { other ->
-            val canView = other.role == UserRole.ADMIN ||
-                other.permissions.canViewFilesOf.contains(currentUser.id)
-            if (canView) {
-                dao.insertNotification(
-                    NotificationEntity(
-                        id = UUID.randomUUID().toString(),
-                        userId = other.id,
-                        text = notifText
-                    )
-                )
-            }
-        }
-    }
+    suspend fun createNotificationIfMissing(
+        userId: String,
+        text: String,
+        existing: List<AppNotification>
+    ): Result<Unit>
 
-    suspend fun updateProperty(property: Property) {
-        dao.upsertProperty(PropertyEntity.fromDomain(property))
-    }
-
-    suspend fun deleteProperty(propertyId: String) {
-        dao.deletePropertyById(propertyId)
-    }
-
-    suspend fun renewProperty(propertyId: String) {
-        dao.renewProperty(propertyId, System.currentTimeMillis())
-    }
-
-    // --- Buyers ---
-    suspend fun addBuyer(buyer: Buyer, currentUser: User, allUsers: List<User>) {
-        dao.upsertBuyer(BuyerEntity.fromDomain(buyer))
-        val senderName = currentUser.displayName.ifBlank { currentUser.name }
-        val typeStr = if (buyer.transactionType == TransactionType.SALE) "خرید" else "اجاره"
-        val notifText = "متقاضی جدید ($typeStr) توسط $senderName ثبت شد."
-        allUsers.filter { it.id != currentUser.id }.forEach { other ->
-            val canView = other.role == UserRole.ADMIN ||
-                other.permissions.canViewFilesOf.contains(currentUser.id)
-            if (canView) {
-                dao.insertNotification(
-                    NotificationEntity(
-                        id = UUID.randomUUID().toString(),
-                        userId = other.id,
-                        text = notifText
-                    )
-                )
-            }
-        }
-    }
-
-    suspend fun updateBuyer(buyer: Buyer) {
-        dao.upsertBuyer(BuyerEntity.fromDomain(buyer))
-    }
-
-    suspend fun deleteBuyer(buyerId: String) {
-        dao.deleteBuyerById(buyerId)
-    }
-
-    suspend fun setAllBuyersDivarMonitored(ownerId: String, monitored: Boolean) {
-        dao.setAllBuyersDivarMonitored(ownerId, monitored)
-    }
-
-    // --- Buyer Notes ---
-    suspend fun addBuyerNote(note: BuyerPrivateNote) {
-        dao.insertBuyerNote(BuyerPrivateNoteEntity.fromDomain(note))
-    }
-
-    suspend fun deleteBuyerNote(noteId: String) {
-        dao.deleteBuyerNoteById(noteId)
-    }
-
-    // --- Appointments ---
-    suspend fun addAppointment(appointment: Appointment, currentUser: User, allUsers: List<User>) {
-        dao.upsertAppointment(AppointmentEntity.fromDomain(appointment))
-        val admin = allUsers.firstOrNull { it.role == UserRole.ADMIN }
-        if (admin != null && admin.id != currentUser.id) {
-            dao.insertNotification(
-                NotificationEntity(
-                    id = UUID.randomUUID().toString(),
-                    userId = admin.id,
-                    text = "قرار بازدید جدید برای ملک ${appointment.propertyTitle} در تاریخ ${appointment.date}"
-                )
-            )
-        }
-    }
-
-    suspend fun deleteAppointment(appointmentId: String) {
-        dao.deleteAppointmentById(appointmentId)
-    }
-
-    // --- Chat ---
-    suspend fun sendMessage(message: ChatMessage, currentUser: User) {
-        dao.insertMessage(ChatMessageEntity.fromDomain(message))
-        val senderName = currentUser.displayName.ifBlank { currentUser.name }
-        val preview = if (message.text.length > 30) message.text.take(30) + "..." else message.text
-        dao.insertNotification(
-            NotificationEntity(
-                id = UUID.randomUUID().toString(),
-                userId = message.receiverId,
-                text = "پیام جدید از $senderName: $preview"
-            )
-        )
-    }
-
-    suspend fun markMessagesAsRead(partnerId: String, currentUserId: String) {
-        dao.markMessagesAsRead(partnerId, currentUserId)
-    }
-
-    // --- Notifications ---
-    suspend fun createNotificationIfMissing(userId: String, text: String, existing: List<AppNotification>) {
-        if (existing.none { it.userId == userId && it.text == text }) {
-            dao.insertNotification(
-                NotificationEntity(
-                    id = UUID.randomUUID().toString(),
-                    userId = userId,
-                    text = text
-                )
-            )
-        }
-    }
-
-    suspend fun markNotificationAsRead(id: String) = dao.markNotificationAsRead(id)
-    suspend fun markAllNotificationsAsRead(userId: String) = dao.markAllNotificationsAsRead(userId)
-    suspend fun deleteAllNotifications(userId: String) = dao.deleteAllNotificationsForUser(userId)
+    suspend fun markNotificationAsRead(notificationId: String): Result<Unit>
+    suspend fun markAllNotificationsAsRead(notifications: List<AppNotification>): Result<Unit>
+    suspend fun deleteAllNotifications(notifications: List<AppNotification>): Result<Unit>
 }

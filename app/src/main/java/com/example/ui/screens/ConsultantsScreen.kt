@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,12 +96,13 @@ fun ConsultantsScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "هر مشاور پس از ورود با حساب گوگل به طور خودکار در این لیست ظاهر می‌شود و می‌توانید نقش و دسترسی‌های او را تنظیم کنید.",
+                text = "هر مشاور پس از ورود یا ثبت‌نام در سیستم به طور خودکار در این لیست ظاهر می‌شود و می‌توانید نقش و دسترسی‌های او را تنظیم کنید.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             )
         }
+        HorizontalDivider(thickness = 1.25.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
         if (teamMembers.isEmpty()) {
             Box(
@@ -118,7 +120,7 @@ fun ConsultantsScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "هنوز همکار دیگری با حساب گوگل وارد نشده است.",
+                        text = "هنوز همکار دیگری در سیستم ثبت‌نام نکرده است.",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -132,7 +134,8 @@ fun ConsultantsScreen(
             ) {
                 items(teamMembers, key = { it.id }) { member ->
                     Card(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surface,
                             contentColor = MaterialTheme.colorScheme.onSurface

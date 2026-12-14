@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.WavingHand
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -61,6 +64,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -79,7 +84,9 @@ import com.example.data.UserRole
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.theme.AmberTertiary
 import com.example.ui.theme.EmeraldSecondary
+import com.example.ui.theme.IndigoContainer
 import com.example.ui.theme.IndigoPrimary
+import com.example.ui.theme.LightIndigoPrimary
 import com.example.ui.theme.VioletAccent
 import com.example.util.PersianFormatters
 import kotlinx.coroutines.delay
@@ -148,6 +155,16 @@ fun DashboardScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Greeting & Date Header
+        item {
+            WelcomeHeaderCard(
+                userName = currentUser.displayName.ifBlank { currentUser.name },
+                roleLabel = currentUser.role.labelFa,
+                shamsiDate = PersianFormatters.formatShamsiDate(nowMillis),
+                activeCount = visibleProperties.size
+            )
+        }
+
         // Countdown Banner
         item {
             NextAppointmentCountdownCard(
@@ -167,6 +184,7 @@ fun DashboardScreen(
                 QuickActionButton(
                     label = "ثبت ملک",
                     icon = Icons.Default.Apartment,
+                    accentColor = MaterialTheme.colorScheme.primary,
                     onClick = { onNavigateToProperties(null) },
                     modifier = Modifier
                         .weight(1f)
@@ -175,6 +193,7 @@ fun DashboardScreen(
                 QuickActionButton(
                     label = "متقاضیان",
                     icon = Icons.Default.Groups,
+                    accentColor = MaterialTheme.colorScheme.secondary,
                     onClick = onNavigateToBuyers,
                     modifier = Modifier
                         .weight(1f)
@@ -183,6 +202,7 @@ fun DashboardScreen(
                 QuickActionButton(
                     label = "تطبیق‌ها",
                     icon = Icons.Default.Handshake,
+                    accentColor = MaterialTheme.colorScheme.tertiary,
                     onClick = onNavigateToMatches,
                     modifier = Modifier
                         .weight(1f)
@@ -243,7 +263,8 @@ fun DashboardScreen(
         if (connectedConsultants.isNotEmpty()) {
             item {
                 Card(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
                     Column(
@@ -271,6 +292,7 @@ fun DashboardScreen(
                                 val colBuyerCount = allBuyers.count { it.ownerId == colleague.id && !it.isPrivate }
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     modifier = Modifier
                                         .clickable { selectedColleague = colleague }
@@ -317,7 +339,8 @@ fun DashboardScreen(
         // Market Analytics Card
         item {
             Card(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(
@@ -442,7 +465,8 @@ fun DashboardScreen(
         // Upcoming Appointments
         item {
             Card(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(
@@ -468,6 +492,7 @@ fun DashboardScreen(
                         userAppointments.take(6).forEach { appt ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.fillMaxWidth()
@@ -520,7 +545,8 @@ fun DashboardScreen(
         // Personal Private Notes
         item {
             Card(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(
@@ -569,6 +595,7 @@ fun DashboardScreen(
                             }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.fillMaxWidth()
@@ -661,6 +688,74 @@ fun DashboardScreen(
 }
 
 @Composable
+private fun WelcomeHeaderCard(
+    userName: String,
+    roleLabel: String,
+    shamsiDate: String,
+    activeCount: Int
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.WavingHand,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "سلام، $userName",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "امروز $shamsiDate • $roleLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            ) {
+                Text(
+                    text = "${PersianFormatters.formatInt(activeCount)} فایل",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun NextAppointmentCountdownCard(
     nextAppointment: Appointment?,
     targetMillis: Long?,
@@ -668,17 +763,31 @@ private fun NextAppointmentCountdownCard(
     onScheduleClick: () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.25.dp, Color.White.copy(alpha = 0.35f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(IndigoPrimary, VioletAccent)
+                    Brush.linearGradient(
+                        colors = listOf(IndigoContainer, LightIndigoPrimary, VioletAccent)
                     )
                 )
+                .drawBehind {
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.08f),
+                        radius = size.height * 0.65f,
+                        center = Offset(size.width * 0.9f, size.height * 0.15f)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.06f),
+                        radius = size.height * 0.45f,
+                        center = Offset(size.width * 0.12f, size.height * 0.88f)
+                    )
+                }
                 .padding(18.dp)
         ) {
             if (nextAppointment != null && targetMillis != null) {
@@ -705,7 +814,7 @@ private fun NextAppointmentCountdownCard(
                     Text(
                         text = "${nextAppointment.propertyTitle} • ${nextAppointment.buyerName}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.92f)
+                        color = Color.White.copy(alpha = 0.94f)
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -727,26 +836,27 @@ private fun NextAppointmentCountdownCard(
                         Text(
                             text = "برنامه‌ریزی بازدیدها",
                             style = MaterialTheme.typography.titleMedium,
-                            color = Color.White
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "قرار بازدید فعالی در پیش نیست. تطبیق‌ها را بررسی کنید.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.88f)
+                            color = Color.White.copy(alpha = 0.9f)
                         )
                     }
                     Spacer(Modifier.width(12.dp))
                     OutlinedButton(
                         onClick = onScheduleClick,
                         colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color.White.copy(alpha = 0.16f),
+                            containerColor = Color.White.copy(alpha = 0.18f),
                             contentColor = Color.White
                         ),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
                         modifier = Modifier.testTag("dash_schedule_cta")
                     ) {
-                        Text("تطبیق‌ها")
+                        Text("تطبیق‌ها", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -757,8 +867,9 @@ private fun NextAppointmentCountdownCard(
 @Composable
 private fun CountdownBox(label: String, value: Long, modifier: Modifier = Modifier) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Color.White.copy(alpha = 0.16f),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White.copy(alpha = 0.15f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
         modifier = modifier
     ) {
         Column(
@@ -774,7 +885,7 @@ private fun CountdownBox(label: String, value: Long, modifier: Modifier = Modifi
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.85f)
+                color = Color.White.copy(alpha = 0.88f)
             )
         }
     }
@@ -784,15 +895,18 @@ private fun CountdownBox(label: String, value: Long, modifier: Modifier = Modifi
 private fun QuickActionButton(
     label: String,
     icon: ImageVector,
+    accentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.25.dp, accentColor.copy(alpha = 0.65f)),
+        tonalElevation = 2.dp,
         modifier = modifier
-            .height(52.dp)
+            .height(56.dp)
             .clickable(onClick = onClick)
     ) {
         Row(
@@ -800,17 +914,25 @@ private fun QuickActionButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(6.dp))
+            Surface(
+                shape = CircleShape,
+                color = accentColor.copy(alpha = 0.15f),
+                modifier = Modifier.size(30.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -828,7 +950,8 @@ private fun StatOverviewCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier.clickable(onClick = onClick)
     ) {
@@ -836,14 +959,26 @@ private fun StatOverviewCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = accentColor.copy(alpha = 0.14f),
-                modifier = Modifier.size(40.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = accentColor)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = accentColor.copy(alpha = 0.14f),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(icon, contentDescription = null, tint = accentColor)
+                    }
                 }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.size(18.dp)
+                )
             }
             Text(
                 text = value,

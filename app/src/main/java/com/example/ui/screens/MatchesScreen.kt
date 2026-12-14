@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -132,6 +133,7 @@ fun MatchesScreen(
                         value = selectedLabel,
                         onValueChange = {},
                         readOnly = true,
+                        shape = RoundedCornerShape(14.dp),
                         label = { Text("فیلتر بر اساس متقاضی") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = buyerMenuExpanded) },
                         modifier = Modifier
@@ -191,6 +193,7 @@ fun MatchesScreen(
                     )
                 }
             }
+            HorizontalDivider(thickness = 1.25.dp, color = MaterialTheme.colorScheme.outlineVariant)
         }
 
         if (matches.isEmpty()) {
@@ -282,7 +285,8 @@ private fun MatchCard(
     }
 
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier

@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
@@ -55,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -168,22 +172,42 @@ fun PropertiesScreen(
                         onValueChange = { searchQuery = it },
                         placeholder = { Text("جستجوی عنوان، آدرس یا توضیحات...") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "پاک کردن جستجو")
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp),
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("properties_search_input")
                     )
-                    IconButton(
-                        onClick = { showFilters = !showFilters },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("properties_toggle_filters")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.FilterList,
-                            contentDescription = "فیلتر پیشرفته",
-                            tint = if (showFilters) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (showFilters) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            if (showFilters) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                         )
+                    ) {
+                        IconButton(
+                            onClick = { showFilters = !showFilters },
+                            modifier = Modifier
+                                .size(52.dp)
+                                .testTag("properties_toggle_filters")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FilterList,
+                                contentDescription = "فیلتر پیشرفته",
+                                tint = if (showFilters) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
@@ -203,52 +227,65 @@ fun PropertiesScreen(
                                 text = "فیلتر همکار: ${colleague?.displayName ?: "همکار"}",
                                 style = MaterialTheme.typography.labelLarge
                             )
-                            IconButton(onClick = onClearConsultantFilter, modifier = Modifier.size(36.dp)) {
+                            IconButton(onClick = onClearConsultantFilter, modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.Default.Close, contentDescription = "حذف فیلتر همکار")
                             }
                         }
                     }
                 }
 
-                if (showFilters) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                AnimatedVisibility(visible = showFilters) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        FilterChip(
-                            selected = onlyMine,
-                            onClick = { onlyMine = !onlyMine },
-                            label = { Text("فقط فایل‌های من") }
-                        )
-                        TransactionType.entries.forEach { tx ->
-                            FilterChip(
-                                selected = selectedTransaction == tx,
-                                onClick = {
-                                    selectedTransaction = if (selectedTransaction == tx) null else tx
-                                },
-                                label = { Text(tx.labelFa) }
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                FilterChip(
+                                    selected = onlyMine,
+                                    onClick = { onlyMine = !onlyMine },
+                                    label = { Text("فقط فایل‌های من") }
+                                )
+                                TransactionType.entries.forEach { tx ->
+                                    FilterChip(
+                                        selected = selectedTransaction == tx,
+                                        onClick = {
+                                            selectedTransaction = if (selectedTransaction == tx) null else tx
+                                        },
+                                        label = { Text(tx.labelFa) }
+                                    )
+                                }
+                                PropertyType.entries.forEach { pt ->
+                                    FilterChip(
+                                        selected = selectedType == pt,
+                                        onClick = {
+                                            selectedType = if (selectedType == pt) null else pt
+                                        },
+                                        label = { Text(pt.labelFa) }
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = "محدوده قیمت / رهن: ${PersianFormatters.formatInt(priceRangeMillions.start.toInt())} تا ${PersianFormatters.formatInt(priceRangeMillions.endInclusive.toInt())} میلیون تومان",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                        PropertyType.entries.forEach { pt ->
-                            FilterChip(
-                                selected = selectedType == pt,
-                                onClick = {
-                                    selectedType = if (selectedType == pt) null else pt
-                                },
-                                label = { Text(pt.labelFa) }
+                            RangeSlider(
+                                value = priceRangeMillions,
+                                onValueChange = { priceRangeMillions = it },
+                                valueRange = 0f..25_000f
                             )
                         }
                     }
-
-                    Text(
-                        text = "محدوده قیمت / رهن: ${PersianFormatters.formatInt(priceRangeMillions.start.toInt())} تا ${PersianFormatters.formatInt(priceRangeMillions.endInclusive.toInt())} میلیون تومان",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    RangeSlider(
-                        value = priceRangeMillions,
-                        onValueChange = { priceRangeMillions = it },
-                        valueRange = 0f..25_000f
-                    )
                 }
             }
 
@@ -363,7 +400,8 @@ private fun PropertyCard(
     onDelete: () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
@@ -377,7 +415,7 @@ private fun PropertyCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(160.dp)
+                        .height(178.dp)
                 ) {
                     val firstImg = property.images.first()
                     AsyncImage(
@@ -386,6 +424,42 @@ private fun PropertyCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f))
+                                )
+                            )
+                    )
+                    if (property.images.size > 1) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.Black.copy(alpha = 0.62f),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PhotoLibrary,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "${PersianFormatters.formatInt(property.images.size)} تصویر",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
                     if (property.status != PropertyStatus.AVAILABLE) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -490,16 +564,23 @@ private fun PropertyCard(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Text(
-                    text = if (property.transactionType == TransactionType.SALE) {
-                        PersianFormatters.formatShortCurrency(property.price)
-                    } else {
-                        "رهن ${PersianFormatters.formatShortCurrency(property.deposit)} • اجاره ${PersianFormatters.formatShortCurrency(property.rent)}"
-                    },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (property.transactionType == TransactionType.SALE) {
+                            PersianFormatters.formatShortCurrency(property.price)
+                        } else {
+                            "رهن ${PersianFormatters.formatShortCurrency(property.deposit)} • اجاره ${PersianFormatters.formatShortCurrency(property.rent)}"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

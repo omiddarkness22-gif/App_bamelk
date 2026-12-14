@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.GradientDrawable
 import android.view.MotionEvent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -202,6 +204,7 @@ fun OsmMapPickerView(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
+            .border(1.25.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
             .testTag("osm_map_picker")
     ) {
         AndroidView(
@@ -261,6 +264,7 @@ fun OsmMapPickerView(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     shadowElevation = 2.dp

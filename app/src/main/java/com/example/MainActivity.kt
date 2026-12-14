@@ -8,6 +8,7 @@ import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AuthHelper
+import com.example.data.CloudflareBamelkRepository
 import com.example.data.FirestoreBamelkRepository
 import com.example.data.SessionPreferences
 import com.example.ui.BamelkRootApp
@@ -61,34 +65,52 @@ class MainActivity : FragmentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
 
-        val initResult = runCatching {
-            val appCtx = applicationContext
+        val appCtx = applicationContext
+        val preferences = SessionPreferences(appCtx)
+        val cloudflareRepository = CloudflareBamelkRepository(
+            context = appCtx,
+            preferences = preferences
+        )
+        val firestoreRepository = runCatching {
             if (FirebaseApp.getApps(appCtx).isEmpty()) {
                 FirebaseApp.initializeApp(appCtx)
             }
             check(FirebaseApp.getApps(appCtx).isNotEmpty()) {
-                "پیکربندی Firebase (google-services.json) در فایل نصب برنامه یافت نشد یا نامعتبر است."
+                "پیکربندی Firebase یافت نشد."
             }
-            val preferences = SessionPreferences(appCtx)
             FirestoreBamelkRepository(
                 context = appCtx,
                 preferences = preferences
             )
-        }
-
-        val diagnostics = buildDiagnostics(initResult.exceptionOrNull())
+        }.getOrNull()
 
         setContent {
-            BamelkTheme {
-                val repository = initResult.getOrNull()
-                if (repository != null) {
-                    BamelkRootApp(repository = repository)
+            val themeMode by preferences.themeMode.collectAsStateWithLifecycle(initialValue = "dark")
+            val systemDark = isSystemInDarkTheme()
+            val isDark = when (themeMode) {
+                "light" -> false
+                "system" -> systemDark
+                else -> true
+            }
+
+            LaunchedEffect(isDark) {
+                val barStyle = if (isDark) {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
                 } else {
-                    StartupErrorScreen(
-                        details = diagnostics,
-                        onRetry = { recreate() }
-                    )
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
+                )
+            }
+
+            BamelkTheme(darkTheme = isDark) {
+                BamelkRootApp(
+                    preferences = preferences,
+                    cloudflareRepository = cloudflareRepository,
+                    firestoreRepository = firestoreRepository
+                )
             }
         }
     }

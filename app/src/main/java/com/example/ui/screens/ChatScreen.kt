@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -190,7 +191,11 @@ private fun PartnerListPane(
 
                 val isSelected = selectedPartnerId == partner.id
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(
+                        1.25.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    ),
                     color = if (isSelected) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
@@ -360,6 +365,7 @@ private fun ChatThreadPane(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
+                        border = if (!isMine) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
                         color = if (isMine) {
                             MaterialTheme.colorScheme.primary
                         } else {

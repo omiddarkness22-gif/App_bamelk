@@ -1,0 +1,14 @@
+name = "bamelkapi"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+# متصل به دیتابیس D1 فعلی وب‌اپلیکیشن (Storage & databases -> D1 SQL Database)
+database_name = "bamelkdb"
+database_id = "f0f88e3d-8374-4da2-a6dc-afbfc41374db"
+
+# دامنه اختصاصی متصل به Worker در کلادفلر:
+routes = [
+  { pattern = "app-api.bamelkdez.ir", custom_domain = true }
+]

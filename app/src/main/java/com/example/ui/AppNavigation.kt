@@ -4,6 +4,8 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -56,6 +59,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -79,6 +83,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -95,12 +101,19 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.ActiveAuthSession
 import com.example.data.AuthHelper
+import com.example.data.BackendMode
+import com.example.data.BamelkRepository
 import com.example.data.BiometricHelper
+import com.example.data.CloudflareBamelkRepository
+import com.example.data.CloudflareSession
 import com.example.data.FirestoreBamelkRepository
+import com.example.data.SessionPreferences
 import com.example.data.User
 import com.example.data.UserRole
 import com.example.notifications.BamelkNotificationHelper
+import kotlinx.coroutines.flow.flowOf
 import com.example.ui.components.NotificationsBottomSheet
 import com.example.ui.components.ProductTourDialog
 import com.example.ui.screens.AuthScreen
@@ -142,20 +155,53 @@ private data class NavDestinationItem(
 
 @Composable
 fun BamelkRootApp(
-    repository: FirestoreBamelkRepository
+    preferences: SessionPreferences,
+    cloudflareRepository: CloudflareBamelkRepository,
+    firestoreRepository: FirestoreBamelkRepository?
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val firebaseUser by repository.authStateFlow().collectAsStateWithLifecycle(
-        initialValue = Firebase.auth.currentUser
+
+    val backendModeKey by preferences.backendMode.collectAsStateWithLifecycle(initialValue = "cloudflare")
+    val cloudflareSession by preferences.cloudflareSession.collectAsStateWithLifecycle(
+        initialValue = CloudflareSession()
     )
-    val biometricLockEnabled by repository.preferences.biometricLockEnabled
+    val firebaseAuthFlow = remember(firestoreRepository) {
+        firestoreRepository?.authStateFlow() ?: flowOf(null)
+    }
+    val firebaseUser by firebaseAuthFlow.collectAsStateWithLifecycle(
+        initialValue = if (firestoreRepository != null) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+    )
+    val biometricLockEnabled by preferences.biometricLockEnabled
         .collectAsStateWithLifecycle(initialValue = null)
 
-    if (firebaseUser == null) {
+    val activeSession: ActiveAuthSession? = when {
+        backendModeKey == BackendMode.CLOUDFLARE.key && cloudflareSession.isAuthenticated -> ActiveAuthSession(
+            mode = BackendMode.CLOUDFLARE,
+            userId = cloudflareSession.userId,
+            accountLabel = cloudflareSession.username,
+            cloudflareBaseUrl = cloudflareSession.baseUrl
+        )
+        firebaseUser != null && firestoreRepository != null -> ActiveAuthSession(
+            mode = BackendMode.FIREBASE,
+            userId = firebaseUser!!.uid,
+            accountLabel = firebaseUser!!.email.orEmpty()
+        )
+        cloudflareSession.isAuthenticated -> ActiveAuthSession(
+            mode = BackendMode.CLOUDFLARE,
+            userId = cloudflareSession.userId,
+            accountLabel = cloudflareSession.username,
+            cloudflareBaseUrl = cloudflareSession.baseUrl
+        )
+        else -> null
+    }
+
+    if (activeSession == null) {
         Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
             AuthScreen(
+                preferences = preferences,
+                firebaseAvailable = firestoreRepository != null,
                 onAuthSuccess = {},
                 modifier = Modifier.padding(innerPadding)
             )
@@ -163,17 +209,21 @@ fun BamelkRootApp(
         return
     }
 
-    val uid = firebaseUser!!.uid
-    val currentUserEmail = firebaseUser?.email.orEmpty()
-    key(uid) {
+    val activeRepository: BamelkRepository = when (activeSession.mode) {
+        BackendMode.CLOUDFLARE -> cloudflareRepository
+        BackendMode.FIREBASE -> firestoreRepository ?: cloudflareRepository
+    }
+    val sessionKey = "${activeSession.mode.key}:${activeSession.userId}"
+
+    key(sessionKey) {
         val viewModel: BamelkViewModel = viewModel(
-            key = uid,
-            factory = BamelkViewModel.Factory(repository, uid)
+            key = sessionKey,
+            factory = BamelkViewModel.Factory(activeRepository, activeSession.userId)
         )
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
-        var requiresBiometricUnlockOnLaunch by rememberSaveable(uid) { mutableStateOf<Boolean?>(null) }
-        var isBiometricUnlocked by rememberSaveable(uid) { mutableStateOf(false) }
+        var requiresBiometricUnlockOnLaunch by rememberSaveable(sessionKey) { mutableStateOf<Boolean?>(null) }
+        var isBiometricUnlocked by rememberSaveable(sessionKey) { mutableStateOf(false) }
 
         LaunchedEffect(biometricLockEnabled) {
             if (requiresBiometricUnlockOnLaunch == null && biometricLockEnabled != null) {
@@ -190,11 +240,16 @@ fun BamelkRootApp(
         val handleSignOut: () -> Unit = {
             BamelkNotificationHelper.cancelPeriodicSync(context)
             scope.launch {
-                repository.preferences.clearShownNotificationIds()
-                repository.preferences.setBiometricLockEnabled(false)
-                repository.preferences.setHasPromptedBiometric(false)
+                preferences.clearShownNotificationIds()
+                preferences.setBiometricLockEnabled(false)
+                preferences.setHasPromptedBiometric(false)
+                if (activeSession.mode == BackendMode.CLOUDFLARE) {
+                    preferences.clearCloudflareAuth()
+                }
             }
-            AuthHelper.signOut(credentialManager = credentialManager, scope = scope)
+            if (activeSession.mode == BackendMode.FIREBASE) {
+                AuthHelper.signOut(credentialManager = credentialManager, scope = scope)
+            }
         }
 
         when {
@@ -221,7 +276,7 @@ fun BamelkRootApp(
 
             requiresBiometricUnlockOnLaunch == true && !isBiometricUnlocked -> {
                 BiometricUnlockScreen(
-                    userEmail = currentUserEmail,
+                    userEmail = activeSession.accountLabel,
                     onUnlocked = { isBiometricUnlocked = true },
                     onSignOut = handleSignOut
                 )
@@ -259,6 +314,7 @@ fun BamelkRootApp(
                     ) {
                         Card(
                             shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surface,
                                 contentColor = MaterialTheme.colorScheme.onSurface
@@ -313,6 +369,8 @@ fun BamelkRootApp(
             else -> {
                 AuthenticatedShell(
                     currentUser = uiState.currentUser!!,
+                    backendMode = activeSession.mode,
+                    cloudflareBaseUrl = activeSession.cloudflareBaseUrl,
                     uiState = uiState,
                     viewModel = viewModel,
                     snackbarHostState = snackbarHostState,
@@ -327,6 +385,8 @@ fun BamelkRootApp(
 @Composable
 private fun AuthenticatedShell(
     currentUser: User,
+    backendMode: BackendMode,
+    cloudflareBaseUrl: String,
     uiState: BamelkUiState,
     viewModel: BamelkViewModel,
     snackbarHostState: SnackbarHostState,
@@ -438,22 +498,60 @@ private fun AuthenticatedShell(
                     drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     drawerContentColor = MaterialTheme.colorScheme.onSurface
                 ) {
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        text = currentUser.displayName.ifBlank { currentUser.name },
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 20.dp)
-                    )
-                    Text(
-                        text = currentUser.role.labelFa,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    HorizontalDivider()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primaryContainer,
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 20.dp, vertical = 22.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = currentUser.displayName.ifBlank { currentUser.name }.take(1),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = currentUser.displayName.ifBlank { currentUser.name },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                                ) {
+                                    Text(
+                                        text = currentUser.role.labelFa,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
 
                     allDestinations.forEach { dest ->
@@ -476,7 +574,7 @@ private fun AuthenticatedShell(
                     }
 
                     Spacer(Modifier.weight(1f))
-                    HorizontalDivider()
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     NavigationDrawerItem(
                         selected = false,
                         onClick = {
@@ -500,101 +598,142 @@ private fun AuthenticatedShell(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
-                    CenterAlignedTopAppBar(
-                        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            titleContentColor = MaterialTheme.colorScheme.onSurface,
-                            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-                            actionIconContentColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        title = {
-                            Text(
-                                text = currentTitle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        navigationIcon = {
-                            if (!isWide) {
-                                IconButton(
-                                    onClick = { scope.launch { drawerState.open() } },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("open_drawer_button")
-                                ) {
-                                    Icon(Icons.Default.Menu, contentDescription = "باز کردن منو")
-                                }
-                            }
-                        },
-                        actions = {
-                            IconButton(
-                                onClick = { showTourDialog = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("open_tour_button")
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.HelpOutline,
-                                    contentDescription = "راهنمای برنامه"
-                                )
-                            }
-                            IconButton(
-                                onClick = { showNotificationsSheet = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("open_notifications_button")
-                            ) {
-                                BadgedBox(
-                                    badge = {
-                                        if (unreadNotifCount > 0) {
-                                            Badge {
-                                                Text(PersianFormatters.formatInt(unreadNotifCount))
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        Icons.Default.Notifications,
-                                        contentDescription = "اعلان‌ها"
+                    Column {
+                        CenterAlignedTopAppBar(
+                            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                                navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                                actionIconContentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            title = {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = currentTitle,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "باملک • ${currentUser.displayName.ifBlank { currentUser.name }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            },
+                            navigationIcon = {
+                                if (!isWide) {
+                                    IconButton(
+                                        onClick = { scope.launch { drawerState.open() } },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("open_drawer_button")
+                                    ) {
+                                        Icon(Icons.Default.Menu, contentDescription = "باز کردن منو")
+                                    }
+                                }
+                            },
+                            actions = {
+                                if (backendMode == BackendMode.CLOUDFLARE) {
+                                    IconButton(
+                                        onClick = { viewModel.syncNow() },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("sync_now_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Sync,
+                                            contentDescription = "همگام‌سازی فوری با وب"
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { showTourDialog = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("open_tour_button")
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.HelpOutline,
+                                        contentDescription = "راهنمای برنامه"
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showNotificationsSheet = true },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("open_notifications_button")
+                                ) {
+                                    BadgedBox(
+                                        badge = {
+                                            if (unreadNotifCount > 0) {
+                                                Badge {
+                                                    Text(PersianFormatters.formatInt(unreadNotifCount))
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Notifications,
+                                            contentDescription = "اعلان‌ها"
+                                        )
+                                    }
+                                }
                             }
-                        }
-                    )
+                        )
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                    }
                 },
                 bottomBar = {
                     if (!isWide) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ) {
-                            bottomDestinations.forEach { dest ->
-                                val selected = currentDestination?.hasRoute(dest.route::class) == true
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateTo(dest.route) },
-                                    icon = {
-                                        BadgedBox(
-                                            badge = {
-                                                if (dest.badgeCount > 0) {
-                                                    Badge {
-                                                        Text(PersianFormatters.formatInt(dest.badgeCount))
+                        Column {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            )
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                tonalElevation = 2.dp
+                            ) {
+                                bottomDestinations.forEach { dest ->
+                                    val selected = currentDestination?.hasRoute(dest.route::class) == true
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navigateTo(dest.route) },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        icon = {
+                                            BadgedBox(
+                                                badge = {
+                                                    if (dest.badgeCount > 0) {
+                                                        Badge {
+                                                            Text(PersianFormatters.formatInt(dest.badgeCount))
+                                                        }
                                                     }
                                                 }
+                                            ) {
+                                                Icon(dest.icon, contentDescription = dest.label)
                                             }
-                                        ) {
-                                            Icon(dest.icon, contentDescription = dest.label)
-                                        }
-                                    },
-                                    label = {
-                                        Text(
-                                            text = dest.label,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    modifier = Modifier.testTag(dest.tag)
-                                )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = dest.label,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier.testTag(dest.tag)
+                                    )
+                                }
                             }
                         }
                     }
@@ -748,7 +887,11 @@ private fun AuthenticatedShell(
                         composable<SettingsRoute> {
                             SettingsScreen(
                                 currentUser = currentUser,
+                                backendMode = backendMode,
+                                cloudflareBaseUrl = cloudflareBaseUrl,
                                 biometricLockEnabled = uiState.biometricLockEnabled,
+                                themeMode = uiState.themeMode,
+                                onSelectThemeMode = viewModel::setThemeMode,
                                 onToggleBiometricLock = viewModel::setBiometricLockEnabled,
                                 onShowMessage = viewModel::showToast,
                                 onUpdateProfile = viewModel::updateProfile,
@@ -878,6 +1021,7 @@ private fun BiometricUnlockScreen(
         ) {
             Card(
                 shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.onSurface

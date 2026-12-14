@@ -6,20 +6,17 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppNotification
 import com.example.data.Appointment
+import com.example.data.BamelkRepository
 import com.example.data.Buyer
 import com.example.data.BuyerPrivateNote
 import com.example.data.ChatMessage
-import com.example.data.FirestoreBamelkRepository
 import com.example.data.FirestoreTeamMember
-import com.example.data.FirestoreUserProfile
 import com.example.data.Property
 import com.example.data.PropertyStatus
 import com.example.data.User
 import com.example.data.UserPermissions
 import com.example.data.UserRole
 import com.example.notifications.BamelkNotificationHelper
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,7 +29,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -52,34 +48,27 @@ data class BamelkUiState(
     val divarBotActive: Boolean = true,
     val biometricLockEnabled: Boolean = false,
     val hasPromptedBiometric: Boolean = false,
+    val themeMode: String = "dark",
     val selectedConsultantFilterId: String? = null,
     val streamError: String? = null
 )
 
-private data class CoreStreams(
-    val profile: FirestoreUserProfile?,
-    val teamMembers: List<FirestoreTeamMember>,
-    val properties: List<Property>,
-    val buyers: List<Buyer>,
-    val appointments: List<Appointment>
-)
-
-private data class AuxStreams(
-    val messages: List<ChatMessage>,
-    val buyerNotes: List<BuyerPrivateNote>,
-    val notifications: List<AppNotification>,
+private data class PrefsStreams(
     val hasCompletedTour: Boolean,
-    val divarBotActive: Boolean
+    val divarBotActive: Boolean,
+    val biometricLockEnabled: Boolean,
+    val hasPromptedBiometric: Boolean,
+    val themeMode: String
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BamelkViewModel(
-    private val repository: FirestoreBamelkRepository,
+    private val repository: BamelkRepository,
     val currentUserId: String
 ) : ViewModel() {
 
     private val selectedConsultantFilterId = MutableStateFlow<String?>(null)
-    private val bootstrapState = MutableStateFlow<Result<UserRole>?>(null)
+    private val bootstrapState = MutableStateFlow<Result<Unit>?>(null)
 
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastMessages = _toastMessages.asSharedFlow()
@@ -96,63 +85,37 @@ class BamelkViewModel(
                     )
                 )
                 else -> {
-                    val isAdmin = bootResult.getOrNull() == UserRole.ADMIN
-                    val coreFlow = combine(
-                        repository.observeUserProfile(currentUserId),
-                        repository.observeTeamDirectory(currentUserId, isAdmin),
-                        repository.observeProperties(currentUserId, isAdmin),
-                        repository.observeBuyers(currentUserId, isAdmin),
-                        repository.observeAppointments(currentUserId, isAdmin)
-                    ) { profile, team, props, buyers, appts ->
-                        CoreStreams(profile, team, props, buyers, appts)
-                    }
-
-                    val auxFlow = combine(
-                        repository.observeMessages(currentUserId),
-                        repository.observeBuyerNotes(currentUserId),
-                        repository.observeNotifications(currentUserId),
+                    val prefsFlow = combine(
                         repository.preferences.hasCompletedTour,
-                        repository.preferences.divarBotActive
-                    ) { msgs, notes, notifs, tourDone, divarActive ->
-                        AuxStreams(msgs, notes, notifs, tourDone, divarActive)
+                        repository.preferences.divarBotActive,
+                        repository.preferences.biometricLockEnabled,
+                        repository.preferences.hasPromptedBiometric,
+                        repository.preferences.themeMode
+                    ) { tourDone, divarActive, biometricEnabled, biometricPrompted, themeMode ->
+                        PrefsStreams(tourDone, divarActive, biometricEnabled, biometricPrompted, themeMode)
                     }
 
                     combine(
-                        coreFlow,
-                        auxFlow,
-                        selectedConsultantFilterId,
-                        repository.preferences.biometricLockEnabled,
-                        repository.preferences.hasPromptedBiometric
-                    ) { core, aux, filterId, biometricEnabled, biometricPrompted ->
-                        val allUsers = core.teamMembers.map { member ->
-                            member.toUser(if (member.userId == currentUserId) core.profile else null)
-                        }
-                        val selfUser = allUsers.firstOrNull { it.id == currentUserId } ?: core.profile?.let { p ->
-                            User(
-                                id = currentUserId,
-                                name = p.displayName,
-                                displayName = p.displayName,
-                                email = p.email,
-                                role = if (isAdmin) UserRole.ADMIN else UserRole.CONSULTANT,
-                                emailNotificationsEnabled = p.emailNotificationsEnabled,
-                                dismissedMatches = p.dismissedMatches
-                            )
-                        }
+                        repository.observeSnapshot(currentUserId),
+                        prefsFlow,
+                        selectedConsultantFilterId
+                    ) { snapshot, prefs, filterId ->
                         BamelkUiState(
                             isInitialized = true,
-                            currentUser = selfUser,
-                            users = allUsers,
-                            teamMembers = core.teamMembers,
-                            properties = core.properties,
-                            buyers = core.buyers,
-                            appointments = core.appointments,
-                            messages = aux.messages,
-                            buyerNotes = aux.buyerNotes,
-                            notifications = aux.notifications,
-                            hasCompletedTour = aux.hasCompletedTour,
-                            divarBotActive = aux.divarBotActive,
-                            biometricLockEnabled = biometricEnabled,
-                            hasPromptedBiometric = biometricPrompted,
+                            currentUser = snapshot.currentUser,
+                            users = snapshot.users,
+                            teamMembers = snapshot.teamMembers,
+                            properties = snapshot.properties,
+                            buyers = snapshot.buyers,
+                            appointments = snapshot.appointments,
+                            messages = snapshot.messages,
+                            buyerNotes = snapshot.buyerNotes,
+                            notifications = snapshot.notifications,
+                            hasCompletedTour = prefs.hasCompletedTour,
+                            divarBotActive = prefs.divarBotActive,
+                            biometricLockEnabled = prefs.biometricLockEnabled,
+                            hasPromptedBiometric = prefs.hasPromptedBiometric,
+                            themeMode = prefs.themeMode,
                             selectedConsultantFilterId = filterId,
                             streamError = null
                         )
@@ -209,14 +172,19 @@ class BamelkViewModel(
     }
 
     fun bootstrapCurrentUser() {
-        val firebaseUser = Firebase.auth.currentUser
-        if (firebaseUser == null || firebaseUser.uid != currentUserId) {
-            bootstrapState.value = Result.failure(IllegalStateException("نشست کاربری معتبر نیست."))
-            return
-        }
         viewModelScope.launch {
             bootstrapState.value = null
-            bootstrapState.value = repository.ensureCurrentUserBootstrapped(firebaseUser)
+            bootstrapState.value = repository.initializeUser(currentUserId)
+        }
+    }
+
+    fun syncNow() {
+        viewModelScope.launch {
+            repository.syncNow()
+                .onSuccess { _toastMessages.tryEmit("اطلاعات با سرور وب همگام‌سازی شد.") }
+                .onFailure { err ->
+                    _toastMessages.tryEmit(err.localizedMessage ?: "خطا در همگام‌سازی با سرور")
+                }
         }
     }
 
@@ -249,6 +217,12 @@ class BamelkViewModel(
     fun setHasPromptedBiometric(prompted: Boolean) {
         viewModelScope.launch {
             repository.preferences.setHasPromptedBiometric(prompted)
+        }
+    }
+
+    fun setThemeMode(mode: String) {
+        viewModelScope.launch {
+            repository.preferences.setThemeMode(mode)
         }
     }
 
@@ -501,7 +475,7 @@ class BamelkViewModel(
         }
         if (unreadFromPartner.isEmpty()) return
         viewModelScope.launch {
-            repository.markMessagesAsRead(unreadFromPartner)
+            repository.markMessagesAsRead(partnerId, unreadFromPartner)
         }
     }
 
@@ -564,7 +538,7 @@ class BamelkViewModel(
     }
 
     class Factory(
-        private val repository: FirestoreBamelkRepository,
+        private val repository: BamelkRepository,
         private val currentUserId: String
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

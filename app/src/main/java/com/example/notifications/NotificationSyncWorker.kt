@@ -5,6 +5,8 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.R
+import com.example.data.BackendMode
+import com.example.data.CloudflareApiClient
 import com.example.data.FirestoreNotification
 import com.example.data.SessionPreferences
 import com.google.firebase.Firebase
@@ -24,6 +26,34 @@ class NotificationSyncWorker(
     override suspend fun doWork(): Result {
         return try {
             val ctx = applicationContext
+            if (!BamelkNotificationHelper.hasNotificationPermission(ctx)) {
+                return Result.success()
+            }
+
+            val preferences = SessionPreferences(ctx)
+            val mode = BackendMode.fromKey(preferences.getBackendModeNow())
+
+            if (mode == BackendMode.CLOUDFLARE) {
+                val cfSession = preferences.getCloudflareSessionNow()
+                if (!cfSession.isAuthenticated) {
+                    return Result.success()
+                }
+                val unread = CloudflareApiClient.fetchUnreadNotifications(
+                    baseUrl = cfSession.baseUrl,
+                    token = cfSession.token
+                ).getOrThrow()
+
+                if (unread.isNotEmpty()) {
+                    BamelkNotificationHelper.notifyUnreadIfNew(
+                        context = ctx,
+                        preferences = preferences,
+                        notifications = unread
+                    )
+                }
+                return Result.success()
+            }
+
+            // Firebase mode
             if (FirebaseApp.getApps(ctx).isEmpty()) {
                 FirebaseApp.initializeApp(ctx)
             }
@@ -32,10 +62,6 @@ class NotificationSyncWorker(
             }
             val uid = Firebase.auth.currentUser?.uid?.takeIf { it.isNotBlank() }
                 ?: return Result.success()
-
-            if (!BamelkNotificationHelper.hasNotificationPermission(ctx)) {
-                return Result.success()
-            }
 
             val db = FirebaseFirestore.getInstance(ctx.getString(R.string.firestore_database_id))
             val snapshot = db.collection("users")
@@ -53,7 +79,7 @@ class NotificationSyncWorker(
             if (unread.isNotEmpty()) {
                 BamelkNotificationHelper.notifyUnreadIfNew(
                     context = ctx,
-                    preferences = SessionPreferences(ctx),
+                    preferences = preferences,
                     notifications = unread
                 )
             }

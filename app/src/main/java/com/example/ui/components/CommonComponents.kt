@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -319,6 +320,10 @@ fun NotificationsBottomSheet(
                     items(notifications, key = { it.id }) { notif ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (notif.read) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary
+                            ),
                             color = if (notif.read) {
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                             } else {
