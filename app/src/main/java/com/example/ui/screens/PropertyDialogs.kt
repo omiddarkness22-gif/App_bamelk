@@ -72,7 +72,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
 import com.example.data.Property
 import com.example.data.PropertyLocation
 import com.example.data.PropertyStatus
@@ -82,11 +81,11 @@ import com.example.data.User
 import com.example.ui.components.ContactPickerIconButton
 import com.example.ui.components.OsmMapPickerView
 import com.example.ui.components.PriceOutlinedField
+import com.example.ui.components.PropertyImage
 import com.example.ui.components.dialPhone
 import com.example.ui.components.shareText
 import com.example.util.PersianFormatters
 import kotlinx.coroutines.launch
-import java.io.File
 import java.util.UUID
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -193,10 +192,12 @@ fun PropertyDetailsDialog(
                         ) {
                             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                                 val imgPath = property.images[page]
-                                AsyncImage(
-                                    model = if (imgPath.startsWith("/")) File(imgPath) else imgPath,
+                                PropertyImage(
+                                    rawImage = imgPath,
                                     contentDescription = "تصویر ملک ${page + 1}",
                                     contentScale = ContentScale.Crop,
+                                    placeholderIconSize = 48.dp,
+                                    showErrorDiagnostic = true,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -780,10 +781,11 @@ fun PropertyFormDialog(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(images) { imgPath ->
                                 Box(modifier = Modifier.size(84.dp)) {
-                                    AsyncImage(
-                                        model = if (imgPath.startsWith("/")) File(imgPath) else imgPath,
+                                    PropertyImage(
+                                        rawImage = imgPath,
                                         contentDescription = "پیش‌نمایش تصویر ملک",
                                         contentScale = ContentScale.Crop,
+                                        placeholderIconSize = 28.dp,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .clip(RoundedCornerShape(10.dp))

@@ -35,6 +35,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,13 +79,14 @@ fun MatchesScreen(
     currentUser: User,
     visibleBuyers: List<Buyer>,
     visibleProperties: List<Property>,
+    tolerancePercent: Int,
+    onToleranceChange: (Int) -> Unit,
     onDismissMatch: (String) -> Unit,
     onScheduleAppointment: (matchId: String, buyerName: String, propertyTitle: String, date: String, time: String, notes: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedBuyerFilterId by remember { mutableStateOf<String?>(null) }
     var buyerMenuExpanded by remember { mutableStateOf(false) }
-    var tolerancePercent by remember { mutableIntStateOf(10) }
     var matchToSchedule by remember { mutableStateOf<MatchResult?>(null) }
 
     val filteredBuyersForMatch = remember(visibleBuyers, selectedBuyerFilterId) {
@@ -169,28 +171,59 @@ fun MatchesScreen(
                     }
                 }
 
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "تلورانس (حد انعطاف بودجه):",
+                            text = "تلورانس بودجه (±):",
                             style = MaterialTheme.typography.labelLarge
                         )
-                        Text(
-                            text = "${PersianFormatters.formatInt(tolerancePercent)}٪",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            ) {
+                                Text(
+                                    text = "${PersianFormatters.formatInt(matches.size)} تطابق",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                            Text(
+                                text = "±${PersianFormatters.formatInt(tolerancePercent)}٪",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                     Slider(
                         value = tolerancePercent.toFloat(),
-                        onValueChange = { tolerancePercent = it.roundToInt().coerceIn(1, 30) },
-                        valueRange = 1f..30f,
+                        onValueChange = { onToleranceChange(it.roundToInt().coerceIn(0, 50)) },
+                        valueRange = 0f..50f,
                         modifier = Modifier.testTag("matches_tolerance_slider")
                     )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(0, 5, 10, 20, 30, 50).forEach { preset ->
+                            FilterChip(
+                                selected = tolerancePercent == preset,
+                                onClick = { onToleranceChange(preset) },
+                                label = { Text("${PersianFormatters.formatInt(preset)}٪") },
+                                modifier = Modifier.testTag("matches_tolerance_preset_$preset")
+                            )
+                        }
+                    }
                 }
             }
             HorizontalDivider(thickness = 1.25.dp, color = MaterialTheme.colorScheme.outlineVariant)

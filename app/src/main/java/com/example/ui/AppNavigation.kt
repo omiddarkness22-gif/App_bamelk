@@ -428,12 +428,12 @@ private fun AuthenticatedShell(
     val availablePartners = remember(uiState.users, currentUser) {
         viewModel.getAvailableChatPartners(uiState)
     }
-    val matchCount = remember(visibleBuyers, visibleProperties, currentUser.dismissedMatches) {
+    val matchCount = remember(visibleBuyers, visibleProperties, currentUser.dismissedMatches, uiState.matchTolerancePercent) {
         MatchingEngine.computeMatches(
             buyers = visibleBuyers,
             properties = visibleProperties,
             dismissedMatchIds = currentUser.dismissedMatches,
-            tolerancePercent = 10
+            tolerancePercent = uiState.matchTolerancePercent
         ).size
     }
     val userNotifications = remember(uiState.notifications, currentUser.id) {
@@ -838,6 +838,8 @@ private fun AuthenticatedShell(
                                 currentUser = currentUser,
                                 visibleBuyers = visibleBuyers,
                                 visibleProperties = visibleProperties,
+                                tolerancePercent = uiState.matchTolerancePercent,
+                                onToleranceChange = viewModel::setMatchTolerancePercent,
                                 onDismissMatch = viewModel::dismissMatch,
                                 onScheduleAppointment = viewModel::scheduleAppointment
                             )

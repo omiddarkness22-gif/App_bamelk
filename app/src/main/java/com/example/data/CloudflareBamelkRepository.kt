@@ -1,7 +1,10 @@
 package com.example.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -13,8 +16,9 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 class CloudflareBamelkRepository(
     context: Context,
@@ -133,16 +137,48 @@ class CloudflareBamelkRepository(
 
     override suspend fun copyImageUriToAppStorage(uri: Uri): String? = withContext(Dispatchers.IO) {
         runCatching {
-            val imagesDir = File(appContext.filesDir, "property_images")
-            if (!imagesDir.exists()) imagesDir.mkdirs()
-            val fileName = "prop_${UUID.randomUUID()}.jpg"
-            val destFile = File(imagesDir, fileName)
-            appContext.contentResolver.openInputStream(uri)?.use { input ->
-                destFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
+            val resolver = appContext.contentResolver
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, boundsOpts) }
+            val srcW = boundsOpts.outWidth
+            val srcH = boundsOpts.outHeight
+            if (srcW <= 0 || srcH <= 0) return@runCatching null
+
+            val maxDimension = 1024
+            var sampleSize = 1
+            while ((srcW / sampleSize) > maxDimension * 2 || (srcH / sampleSize) > maxDimension * 2) {
+                sampleSize *= 2
             }
-            destFile.absolutePath
+
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = resolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            } ?: return@runCatching null
+
+            val longest = max(decoded.width, decoded.height)
+            val scaled = if (longest > maxDimension) {
+                val ratio = maxDimension.toFloat() / longest.toFloat()
+                val targetW = (decoded.width * ratio).roundToInt().coerceAtLeast(1)
+                val targetH = (decoded.height * ratio).roundToInt().coerceAtLeast(1)
+                val resized = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
+                if (resized !== decoded) decoded.recycle()
+                resized
+            } else {
+                decoded
+            }
+
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 74, out)
+            var bytes = out.toByteArray()
+            if (bytes.size > 140_000) {
+                out.reset()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 55, out)
+                bytes = out.toByteArray()
+            }
+            scaled.recycle()
+
+            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            "data:image/jpeg;base64,$b64"
         }.getOrNull()
     }
 

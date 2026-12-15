@@ -91,6 +91,53 @@ function parseStringList(raw) {
   return [];
 }
 
+function extractImageUrl(item) {
+  if (item === null || item === undefined) return "";
+  if (typeof item === "string") return item.trim();
+  if (typeof item === "object") {
+    const candidate = item.url || item.src || item.path || item.data || item.image || "";
+    return typeof candidate === "string" ? candidate.trim() : "";
+  }
+  return "";
+}
+
+function parseImageList(raw) {
+  if (raw === null || raw === undefined) return [];
+  const parsed = safeJsonParse(raw, null);
+  if (Array.isArray(parsed)) {
+    return parsed.map(extractImageUrl).filter(Boolean);
+  }
+  if (typeof parsed === "string" && parsed.trim()) {
+    return [parsed.trim()];
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("data:")) return [trimmed];
+    if (!trimmed.startsWith("[")) {
+      return trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+  }
+  return [];
+}
+
+function sanitizeImageList(arr) {
+  if (!Array.isArray(arr)) return [];
+  const out = [];
+  let totalChars = 0;
+  for (const item of arr) {
+    if (out.length >= 10) break;
+    const str = extractImageUrl(item);
+    if (!str) continue;
+    const maxLen = str.startsWith("data:image/") ? 500000 : 2000;
+    if (str.length > maxLen) continue;
+    if (totalChars + str.length > 850000) break;
+    out.push(str);
+    totalChars += str.length;
+  }
+  return out;
+}
+
 function parsePermissions(raw) {
   const parsed = safeJsonParse(raw, {});
   const canChatWith = Array.isArray(parsed?.canChatWith) ? parsed.canChatWith.map((x) => String(x)) : [];
@@ -534,7 +581,7 @@ function mapPropertyRow(row, requesterId) {
     ownerId: row.ownerId || "",
     createdAt: parseTimestampMs(row.createdAt),
     status: row.status || "AVAILABLE",
-    images: parseStringList(row.images),
+    images: parseImageList(row.images),
     area: row.area == null || !Number.isFinite(Number(row.area)) ? null : Number(row.area),
     yearBuilt: row.yearBuilt == null || !Number.isFinite(Number(row.yearBuilt)) ? null : Math.round(Number(row.yearBuilt)),
     address: row.address || null,
@@ -870,9 +917,7 @@ export default {
       const id = isValidId(body.id) ? body.id : crypto.randomUUID();
       const title = clampString(body.title, 200);
       if (!title) return errorResponse(MSG.TITLE_REQ, 400);
-      const images = Array.isArray(body.images)
-        ? body.images.slice(0, 15).map((x) => clampString(String(x), 500))
-        : [];
+      const images = sanitizeImageList(body.images);
       const isPrivate = body.isPrivate ? 1 : 0;
       const lat = body.location && typeof body.location.lat === "number" ? body.location.lat : 0;
       const lng = body.location && typeof body.location.lng === "number" ? body.location.lng : 0;
@@ -948,9 +993,7 @@ export default {
       if (!body) return errorResponse(MSG.BAD_BODY, 400);
       const title = clampString(body.title, 200);
       if (!title) return errorResponse(MSG.TITLE_REQ, 400);
-      const images = Array.isArray(body.images)
-        ? body.images.slice(0, 15).map((x) => clampString(String(x), 500))
-        : [];
+      const images = sanitizeImageList(body.images);
       const lat = body.location && typeof body.location.lat === "number" ? body.location.lat : 0;
       const lng = body.location && typeof body.location.lng === "number" ? body.location.lng : 0;
       const keepOwnerName =

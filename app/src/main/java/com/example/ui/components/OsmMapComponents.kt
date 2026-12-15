@@ -1,9 +1,13 @@
 package com.example.ui.components
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.GradientDrawable
 import android.view.MotionEvent
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -76,6 +81,13 @@ private fun ensureOsmConfigured(context: Context) {
 }
 
 private class InteractiveOsmMapView(context: Context) : MapView(context) {
+    override fun dispatchDraw(canvas: Canvas) {
+        val saveCount = canvas.save()
+        canvas.clipRect(scrollX, scrollY, scrollX + width, scrollY + height)
+        super.dispatchDraw(canvas)
+        canvas.restoreToCount(saveCount)
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN,
@@ -104,6 +116,27 @@ private fun createInteractiveMapView(context: Context, initialCenter: GeoPoint, 
         maxZoomLevel = 20.0
         controller.setZoom(initialZoom)
         controller.setCenter(initialCenter)
+    }
+}
+
+private fun wrapClippedMapContainer(context: Context, mapView: MapView): FrameLayout {
+    (mapView.parent as? ViewGroup)?.removeView(mapView)
+    return FrameLayout(context).apply {
+        clipChildren = true
+        clipToPadding = true
+        outlineProvider = ViewOutlineProvider.BOUNDS
+        clipToOutline = true
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        addView(
+            mapView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
     }
 }
 
@@ -208,8 +241,9 @@ fun OsmMapPickerView(
             .testTag("osm_map_picker")
     ) {
         AndroidView(
-            factory = { mapView },
-            update = { view ->
+            factory = { ctx -> wrapClippedMapContainer(ctx, mapView) },
+            update = {
+                val view = mapView
                 if (!hasRenderedOnce || lastRenderedLocation != location) {
                     hasRenderedOnce = true
                     lastRenderedLocation = location
@@ -240,7 +274,9 @@ fun OsmMapPickerView(
                     view.invalidate()
                 }
             },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
         )
 
         MapZoomControls(
@@ -334,10 +370,11 @@ fun OsmMultiPropertyMapView(
         }
     }
 
-    Box(modifier = modifier) {
+    Box(modifier = modifier.clipToBounds()) {
         AndroidView(
-            factory = { mapView },
-            update = { view ->
+            factory = { ctx -> wrapClippedMapContainer(ctx, mapView) },
+            update = {
+                val view = mapView
                 val currentIds = properties.map { "${it.id}:${it.location?.lat}:${it.location?.lng}:${it.type.name}" }
                 if (lastRenderedIds != currentIds) {
                     lastRenderedIds = currentIds
@@ -372,6 +409,7 @@ fun OsmMultiPropertyMapView(
             },
             modifier = Modifier
                 .fillMaxSize()
+                .clipToBounds()
                 .testTag("osm_multi_property_map")
         )
 

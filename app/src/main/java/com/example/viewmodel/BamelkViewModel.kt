@@ -50,6 +50,7 @@ data class BamelkUiState(
     val hasPromptedBiometric: Boolean = false,
     val themeMode: String = "dark",
     val selectedConsultantFilterId: String? = null,
+    val matchTolerancePercent: Int = 10,
     val streamError: String? = null
 )
 
@@ -68,6 +69,7 @@ class BamelkViewModel(
 ) : ViewModel() {
 
     private val selectedConsultantFilterId = MutableStateFlow<String?>(null)
+    private val matchTolerancePercent = MutableStateFlow(10)
     private val bootstrapState = MutableStateFlow<Result<Unit>?>(null)
 
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -98,8 +100,9 @@ class BamelkViewModel(
                     combine(
                         repository.observeSnapshot(currentUserId),
                         prefsFlow,
-                        selectedConsultantFilterId
-                    ) { snapshot, prefs, filterId ->
+                        selectedConsultantFilterId,
+                        matchTolerancePercent
+                    ) { snapshot, prefs, filterId, tolerance ->
                         BamelkUiState(
                             isInitialized = true,
                             currentUser = snapshot.currentUser,
@@ -117,6 +120,7 @@ class BamelkViewModel(
                             hasPromptedBiometric = prefs.hasPromptedBiometric,
                             themeMode = prefs.themeMode,
                             selectedConsultantFilterId = filterId,
+                            matchTolerancePercent = tolerance,
                             streamError = null
                         )
                     }.catch { error ->
@@ -224,6 +228,10 @@ class BamelkViewModel(
         viewModelScope.launch {
             repository.preferences.setThemeMode(mode)
         }
+    }
+
+    fun setMatchTolerancePercent(percent: Int) {
+        matchTolerancePercent.value = percent.coerceIn(0, 50)
     }
 
     // --- Properties ---
