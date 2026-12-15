@@ -492,7 +492,7 @@ private fun AuthenticatedShell(
 
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = !isWide,
+            gesturesEnabled = !isWide && drawerState.isOpen,
             drawerContent = {
                 ModalDrawerSheet(
                     drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
