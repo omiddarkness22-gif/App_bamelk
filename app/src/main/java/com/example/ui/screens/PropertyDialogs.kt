@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -477,12 +476,13 @@ fun PropertyFormDialog(
     var showDocMenu by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 8)
+        contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
             scope.launch {
-                val imported = onImportImages(uris)
-                images = (images + imported).distinct()
+                val remaining = (10 - images.size).coerceAtLeast(1)
+                val imported = onImportImages(uris.take(remaining))
+                images = (images + imported).distinct().take(10)
             }
         }
     }
@@ -765,9 +765,7 @@ fun PropertyFormDialog(
                         Text("تصاویر ملک (${PersianFormatters.formatInt(images.size)}):", style = MaterialTheme.typography.labelLarge)
                         OutlinedButton(
                             onClick = {
-                                imagePicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
+                                imagePicker.launch(arrayOf("image/*"))
                             },
                             modifier = Modifier.testTag("pick_property_images_button")
                         ) {
