@@ -559,7 +559,8 @@ object CloudflareApiClient {
     }
 
     suspend fun markNotificationRead(baseUrl: String, token: String, notificationId: String): Result<Unit> = runCatching {
-        executeRaw(baseUrl, "/api/notifications/$notificationId/read", "POST", token = token)
+        val encodedId = android.net.Uri.encode(notificationId)
+        executeRaw(baseUrl, "/api/notifications/$encodedId/read", "POST", token = token)
     }
 
     suspend fun markAllNotificationsRead(baseUrl: String, token: String): Result<Unit> = runCatching {

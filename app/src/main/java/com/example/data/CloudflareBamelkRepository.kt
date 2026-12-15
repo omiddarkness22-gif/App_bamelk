@@ -17,6 +17,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -30,6 +31,7 @@ class CloudflareBamelkRepository(
 
     private val cachedSnapshot = MutableStateFlow<BamelkRemoteSnapshot?>(null)
     private val refreshSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    private val mutationVersion = AtomicLong(0L)
 
     companion object {
         private const val LIVE_POLL_INTERVAL_MS = 5_000L
@@ -72,11 +74,14 @@ class CloudflareBamelkRepository(
     private suspend fun fetchAndCacheSnapshot(): Result<BamelkRemoteSnapshot> {
         return try {
             val session = requireSession()
+            val versionBefore = mutationVersion.get()
             val syncResult = CloudflareApiClient.sync(session.baseUrl, session.token)
             syncResult.fold(
                 onSuccess = { response ->
                     val snap = response.toSnapshot()
-                    cachedSnapshot.value = snap
+                    if (mutationVersion.get() == versionBefore) {
+                        cachedSnapshot.value = snap
+                    }
                     Result.success(snap)
                 },
                 onFailure = { err ->
@@ -94,8 +99,8 @@ class CloudflareBamelkRepository(
     }
 
     private suspend fun triggerRefresh() {
+        mutationVersion.incrementAndGet()
         fetchAndCacheSnapshot()
-        refreshSignal.tryEmit(Unit)
     }
 
     override suspend fun initializeUser(uid: String): Result<Unit> {
@@ -307,19 +312,58 @@ class CloudflareBamelkRepository(
 
     override suspend fun markNotificationAsRead(notificationId: String): Result<Unit> {
         val session = runCatching { requireSession() }.getOrElse { return Result.failure(it) }
-        return CloudflareApiClient.markNotificationRead(session.baseUrl, session.token, notificationId)
-            .onSuccess { triggerRefresh() }
+        mutationVersion.incrementAndGet()
+        cachedSnapshot.value?.let { snap ->
+            cachedSnapshot.value = snap.copy(
+                notifications = snap.notifications.map { n ->
+                    if (n.id == notificationId) n.copy(read = true) else n
+                }
+            )
+        }
+        val res = CloudflareApiClient.markNotificationRead(session.baseUrl, session.token, notificationId)
+        triggerRefresh()
+        return res
     }
 
     override suspend fun markAllNotificationsAsRead(notifications: List<AppNotification>): Result<Unit> {
         val session = runCatching { requireSession() }.getOrElse { return Result.failure(it) }
-        return CloudflareApiClient.markAllNotificationsRead(session.baseUrl, session.token)
-            .onSuccess { triggerRefresh() }
+        val unreadIds = notifications.filter { !it.read }.map { it.id }.toSet()
+        mutationVersion.incrementAndGet()
+        cachedSnapshot.value?.let { snap ->
+            cachedSnapshot.value = snap.copy(
+                notifications = snap.notifications.map { it.copy(read = true) }
+            )
+        }
+        val res = CloudflareApiClient.markAllNotificationsRead(session.baseUrl, session.token)
+        if (res.isSuccess) {
+            mutationVersion.incrementAndGet()
+            val refreshed = fetchAndCacheSnapshot().getOrNull()
+            // Fallback for older deployed Workers whose read-all skipped rows with readStatus IS NULL
+            val stillUnreadIds = refreshed?.notifications
+                ?.filter { !it.read && (unreadIds.isEmpty() || it.id in unreadIds) }
+                ?.map { it.id }
+                ?.take(60)
+                .orEmpty()
+            if (stillUnreadIds.isNotEmpty()) {
+                stillUnreadIds.forEach { id ->
+                    CloudflareApiClient.markNotificationRead(session.baseUrl, session.token, id)
+                }
+                triggerRefresh()
+            }
+        } else {
+            triggerRefresh()
+        }
+        return res
     }
 
     override suspend fun deleteAllNotifications(notifications: List<AppNotification>): Result<Unit> {
         val session = runCatching { requireSession() }.getOrElse { return Result.failure(it) }
-        return CloudflareApiClient.deleteAllNotifications(session.baseUrl, session.token)
-            .onSuccess { triggerRefresh() }
+        mutationVersion.incrementAndGet()
+        cachedSnapshot.value?.let { snap ->
+            cachedSnapshot.value = snap.copy(notifications = emptyList())
+        }
+        val res = CloudflareApiClient.deleteAllNotifications(session.baseUrl, session.token)
+        triggerRefresh()
+        return res
     }
 }

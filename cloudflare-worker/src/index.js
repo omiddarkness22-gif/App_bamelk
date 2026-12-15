@@ -856,28 +856,28 @@ export default {
       }));
 
       const messages = (msgsRes.results || []).map((m) => ({
-        id: m.id,
-        senderId: m.senderId,
-        receiverId: m.receiverId,
+        id: String(m.id || ""),
+        senderId: String(m.senderId || ""),
+        receiverId: String(m.receiverId || ""),
         text: m.text || "",
         createdAt: parseTimestampMs(m.createdAt),
-        read: Boolean(m.readStatus),
+        read: toBool(m.readStatus),
       }));
 
       const buyerNotes = (notesRes.results || []).map((n) => ({
-        id: n.id,
-        buyerId: n.buyerId,
-        userId: n.userId,
+        id: String(n.id || ""),
+        buyerId: String(n.buyerId || ""),
+        userId: String(n.userId || ""),
         text: n.text || "",
         stage: n.stage || null,
         createdAt: parseTimestampMs(n.createdAt),
       }));
 
       const notifications = (notifsRes.results || []).map((n) => ({
-        id: n.id,
-        userId: n.userId,
+        id: String(n.id || ""),
+        userId: String(n.userId || ""),
         text: n.text || "",
-        read: Boolean(n.readStatus),
+        read: toBool(n.readStatus),
         createdAt: parseTimestampMs(n.createdAt),
       }));
 
@@ -900,13 +900,13 @@ export default {
     // 5. Unread Notifications
     if (path === "/api/notifications/unread" && method === "GET") {
       const res = await env.DB.prepare(
-        "SELECT * FROM notifications WHERE userId = ? AND readStatus = 0 ORDER BY createdAt DESC LIMIT 50"
+        "SELECT * FROM notifications WHERE userId = ? AND (readStatus IS NULL OR readStatus = 0 OR readStatus = '0' OR LOWER(CAST(readStatus AS TEXT)) = 'false') ORDER BY createdAt DESC LIMIT 50"
       )
         .bind(userRow.id)
         .all();
       const items = (res.results || []).map((n) => ({
-        id: n.id,
-        userId: n.userId,
+        id: String(n.id || ""),
+        userId: String(n.userId || ""),
         text: n.text || "",
         read: false,
         createdAt: parseTimestampMs(n.createdAt),
@@ -1358,7 +1358,7 @@ export default {
     }
 
     if (path === "/api/notifications/read-all" && method === "POST") {
-      await env.DB.prepare("UPDATE notifications SET readStatus = 1 WHERE userId = ? AND readStatus = 0")
+      await env.DB.prepare("UPDATE notifications SET readStatus = 1 WHERE userId = ?")
         .bind(userRow.id)
         .run();
       return jsonResponse({ ok: true }, 200, corsHeaders);
@@ -1369,10 +1369,14 @@ export default {
       return jsonResponse({ ok: true }, 200, corsHeaders);
     }
 
-    const notifReadMatch = path.match(/^\/api\/notifications\/([a-zA-Z0-9._-]+)\/read$/);
+    const notifReadMatch = path.match(/^\/api\/notifications\/([^/]+)\/read$/);
     if (notifReadMatch && method === "POST") {
-      await env.DB.prepare("UPDATE notifications SET readStatus = 1 WHERE id = ? AND userId = ?")
-        .bind(notifReadMatch[1], userRow.id)
+      let notifId = notifReadMatch[1];
+      try {
+        notifId = decodeURIComponent(notifId);
+      } catch {}
+      await env.DB.prepare("UPDATE notifications SET readStatus = 1 WHERE CAST(id AS TEXT) = ? AND userId = ?")
+        .bind(notifId, userRow.id)
         .run();
       return jsonResponse({ ok: true }, 200, corsHeaders);
     }

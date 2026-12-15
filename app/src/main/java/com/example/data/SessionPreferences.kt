@@ -33,6 +33,7 @@ class SessionPreferences(private val context: Context) {
         val HAS_COMPLETED_TOUR = booleanPreferencesKey("has_completed_tour")
         val DIVAR_BOT_ACTIVE = booleanPreferencesKey("divar_bot_active")
         val SHOWN_NOTIFICATION_IDS = stringSetPreferencesKey("shown_notification_ids")
+        val NOTIFIED_EXPIRED_PROPERTY_KEYS = stringSetPreferencesKey("notified_expired_property_keys")
         val BIOMETRIC_LOCK_ENABLED = booleanPreferencesKey("biometric_lock_enabled")
         val HAS_PROMPTED_BIOMETRIC = booleanPreferencesKey("has_prompted_biometric")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -119,7 +120,7 @@ class SessionPreferences(private val context: Context) {
         if (ids.isEmpty()) return
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.SHOWN_NOTIFICATION_IDS] ?: emptySet()
-            val merged = (current + ids).toList().takeLast(250).toSet()
+            val merged = (current + ids).toList().takeLast(500).toSet()
             prefs[Keys.SHOWN_NOTIFICATION_IDS] = merged
         }
     }
@@ -127,6 +128,19 @@ class SessionPreferences(private val context: Context) {
     suspend fun clearShownNotificationIds() {
         context.dataStore.edit { prefs ->
             prefs.remove(Keys.SHOWN_NOTIFICATION_IDS)
+        }
+    }
+
+    suspend fun getNotifiedExpiredPropertyKeys(): Set<String> {
+        return context.dataStore.data.map { it[Keys.NOTIFIED_EXPIRED_PROPERTY_KEYS] ?: emptySet() }.first()
+    }
+
+    suspend fun markExpiredPropertiesNotified(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.NOTIFIED_EXPIRED_PROPERTY_KEYS] ?: emptySet()
+            val merged = (current + keys).toList().takeLast(500).toSet()
+            prefs[Keys.NOTIFIED_EXPIRED_PROPERTY_KEYS] = merged
         }
     }
 }

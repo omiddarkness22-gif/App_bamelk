@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 data class BamelkUiState(
@@ -71,6 +73,8 @@ class BamelkViewModel(
     private val selectedConsultantFilterId = MutableStateFlow<String?>(null)
     private val matchTolerancePercent = MutableStateFlow(10)
     private val bootstrapState = MutableStateFlow<Result<Unit>?>(null)
+    private val expiryNotificationMutex = Mutex()
+    private var cachedNotifiedExpiredKeys: MutableSet<String>? = null
 
     private val _toastMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastMessages = _toastMessages.asSharedFlow()
@@ -151,18 +155,7 @@ class BamelkViewModel(
             uiState.collect { state ->
                 val user = state.currentUser ?: return@collect
                 if (state.streamError != null) return@collect
-                val thirtyDaysMillis = 30L * 24L * 60L * 60L * 1000L
-                val now = System.currentTimeMillis()
-                state.properties
-                    .filter {
-                        it.ownerId == user.id &&
-                            it.status == PropertyStatus.AVAILABLE &&
-                            (now - it.createdAt) >= thirtyDaysMillis
-                    }
-                    .forEach { prop ->
-                        val msg = "فایل ملک \"${prop.title}\" به پایان مهلت ۳۰ روزه رسیده است. لطفاً تمدید یا حذف کنید."
-                        repository.createNotificationIfMissing(user.id, msg, state.notifications)
-                    }
+                syncExpiredPropertyNotifications(state, user)
                 val unreadUserNotifs = state.notifications.filter { it.userId == user.id && !it.read }
                 if (unreadUserNotifs.isNotEmpty()) {
                     BamelkNotificationHelper.notifyUnreadIfNew(
@@ -172,6 +165,73 @@ class BamelkViewModel(
                     )
                 }
             }
+        }
+    }
+
+    private fun buildExpiryKey(userId: String, prop: Property): String =
+        "$userId|${prop.id}|${prop.createdAt}"
+
+    private fun buildExpiryMessage(prop: Property): String =
+        "فایل ملک \"${prop.title}\" به پایان مهلت ۳۰ روزه رسیده است. لطفاً تمدید یا حذف کنید."
+
+    private fun findExpiredOwnedProperties(state: BamelkUiState, user: User): List<Property> {
+        val thirtyDaysMillis = 30L * 24L * 60L * 60L * 1000L
+        val now = System.currentTimeMillis()
+        return state.properties.filter {
+            it.ownerId == user.id &&
+                it.status == PropertyStatus.AVAILABLE &&
+                (now - it.createdAt) >= thirtyDaysMillis
+        }
+    }
+
+    private suspend fun getOrLoadNotifiedExpiredKeys(): MutableSet<String> {
+        cachedNotifiedExpiredKeys?.let { return it }
+        val loaded = repository.preferences.getNotifiedExpiredPropertyKeys().toMutableSet()
+        cachedNotifiedExpiredKeys = loaded
+        return loaded
+    }
+
+    private suspend fun acknowledgeExpiredProperties(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        expiryNotificationMutex.withLock {
+            val knownKeys = getOrLoadNotifiedExpiredKeys()
+            val added = keys.filter { knownKeys.add(it) }
+            if (added.isNotEmpty()) {
+                repository.preferences.markExpiredPropertiesNotified(added)
+            }
+        }
+    }
+
+    private suspend fun syncExpiredPropertyNotifications(state: BamelkUiState, user: User) {
+        val expiredProps = findExpiredOwnedProperties(state, user)
+        if (expiredProps.isEmpty()) return
+
+        val toCreate = mutableListOf<Pair<String, String>>()
+        expiryNotificationMutex.withLock {
+            val knownKeys = getOrLoadNotifiedExpiredKeys()
+            val newlyAcknowledged = mutableListOf<String>()
+
+            expiredProps.forEach { prop ->
+                val key = buildExpiryKey(user.id, prop)
+                if (key in knownKeys) return@forEach
+
+                val msg = buildExpiryMessage(prop)
+                knownKeys.add(key)
+                newlyAcknowledged.add(key)
+
+                val alreadyExists = state.notifications.any { it.userId == user.id && it.text == msg }
+                if (!alreadyExists) {
+                    toCreate.add(key to msg)
+                }
+            }
+
+            if (newlyAcknowledged.isNotEmpty()) {
+                repository.preferences.markExpiredPropertiesNotified(newlyAcknowledged)
+            }
+        }
+
+        toCreate.forEach { (_, msg) ->
+            repository.createNotificationIfMissing(user.id, msg, state.notifications)
         }
     }
 
@@ -489,22 +549,59 @@ class BamelkViewModel(
 
     // --- Notifications ---
     fun markNotificationRead(id: String) {
+        val state = uiState.value
+        val user = state.currentUser
+        val targetNotif = state.notifications.firstOrNull { it.id == id }
+        BamelkNotificationHelper.cancelSystemNotification(repository.appContext, id)
         viewModelScope.launch {
+            repository.preferences.markNotificationsShown(listOf(id))
+            if (user != null && targetNotif != null) {
+                val matchingExpiredKeys = findExpiredOwnedProperties(state, user)
+                    .filter { buildExpiryMessage(it) == targetNotif.text }
+                    .map { buildExpiryKey(user.id, it) }
+                acknowledgeExpiredProperties(matchingExpiredKeys)
+            }
             repository.markNotificationAsRead(id)
+                .onFailure { err ->
+                    _toastMessages.tryEmit(err.localizedMessage ?: "خطا در ثبت وضعیت اعلان")
+                }
         }
     }
 
     fun markAllNotificationsRead() {
-        val notifs = uiState.value.notifications
+        val state = uiState.value
+        val user = state.currentUser
+        val notifs = state.notifications
+        BamelkNotificationHelper.cancelAllSystemNotifications(repository.appContext)
         viewModelScope.launch {
+            repository.preferences.markNotificationsShown(notifs.map { it.id })
+            if (user != null) {
+                val expiredKeys = findExpiredOwnedProperties(state, user).map { buildExpiryKey(user.id, it) }
+                acknowledgeExpiredProperties(expiredKeys)
+            }
             repository.markAllNotificationsAsRead(notifs)
+                .onFailure { err ->
+                    _toastMessages.tryEmit(err.localizedMessage ?: "خطا در خوانده شدن اعلان‌ها")
+                }
         }
     }
 
     fun clearAllNotifications() {
-        val notifs = uiState.value.notifications
+        val state = uiState.value
+        val user = state.currentUser
+        val notifs = state.notifications
+        BamelkNotificationHelper.cancelAllSystemNotifications(repository.appContext)
         viewModelScope.launch {
+            repository.preferences.markNotificationsShown(notifs.map { it.id })
+            if (user != null) {
+                val expiredKeys = findExpiredOwnedProperties(state, user).map { buildExpiryKey(user.id, it) }
+                acknowledgeExpiredProperties(expiredKeys)
+            }
             repository.deleteAllNotifications(notifs)
+                .onSuccess { _toastMessages.tryEmit("همه اعلان‌ها پاک شدند.") }
+                .onFailure { err ->
+                    _toastMessages.tryEmit(err.localizedMessage ?: "خطا در پاک کردن اعلان‌ها")
+                }
         }
     }
 

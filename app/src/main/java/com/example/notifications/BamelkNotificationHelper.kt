@@ -161,6 +161,17 @@ object BamelkNotificationHelper {
         }
     }
 
+    fun cancelSystemNotification(context: Context, notificationId: String) {
+        val manager = NotificationManagerCompat.from(context.applicationContext)
+        val notifId = notificationId.hashCode().let { if (it == 0) 1 else it }
+        runCatching { manager.cancel(notifId) }
+    }
+
+    fun cancelAllSystemNotifications(context: Context) {
+        val manager = NotificationManagerCompat.from(context.applicationContext)
+        runCatching { manager.cancelAll() }
+    }
+
     fun schedulePeriodicSync(context: Context) {
         val appCtx = context.applicationContext
         ensureChannel(appCtx)
