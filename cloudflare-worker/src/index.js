@@ -733,13 +733,17 @@ export default {
 
       const userId = crypto.randomUUID();
       const passwordHash = await hashPassword(password);
-      const emptyPerms = JSON.stringify({ canChatWith: [], canViewFilesOf: [] });
+      const existingUsersRes = await env.DB.prepare("SELECT id, role FROM users").all();
+      const adminIds = (existingUsersRes.results || [])
+        .filter((u) => normalizeRole(u.role) === "ADMIN")
+        .map((u) => String(u.id));
+      const defaultPerms = JSON.stringify({ canChatWith: [], canViewFilesOf: adminIds });
 
       await env.DB.prepare(
         `INSERT INTO users (id, name, displayName, email, role, password, emailNotificationsEnabled, permissions, dismissedMatches, createdAt)
          VALUES (?, ?, ?, ?, CASE WHEN (SELECT COUNT(*) FROM users) = 0 THEN 'ADMIN' ELSE 'CONSULTANT' END, ?, 0, ?, '[]', ?)`
       )
-        .bind(userId, username, displayName || username, email, passwordHash, emptyPerms, nowSqlTimestamp())
+        .bind(userId, username, displayName || username, email, passwordHash, defaultPerms, nowSqlTimestamp())
         .run();
 
       const createdRow = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first();
