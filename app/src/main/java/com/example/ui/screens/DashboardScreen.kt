@@ -222,7 +222,7 @@ fun DashboardScreen(
                         title = "کل املاک",
                         value = PersianFormatters.formatInt(visibleProperties.size),
                         icon = Icons.Default.Apartment,
-                        accentColor = IndigoPrimary,
+                        accentColor = MaterialTheme.colorScheme.primary,
                         onClick = { onNavigateToProperties(null) },
                         modifier = Modifier.weight(1f)
                     )
@@ -230,7 +230,7 @@ fun DashboardScreen(
                         title = "کل متقاضیان",
                         value = PersianFormatters.formatInt(visibleBuyers.size),
                         icon = Icons.Default.Groups,
-                        accentColor = EmeraldSecondary,
+                        accentColor = MaterialTheme.colorScheme.secondary,
                         onClick = onNavigateToBuyers,
                         modifier = Modifier.weight(1f)
                     )
@@ -243,7 +243,7 @@ fun DashboardScreen(
                         title = "تطبیق‌های هوشمند",
                         value = PersianFormatters.formatInt(matchCount),
                         icon = Icons.Default.Handshake,
-                        accentColor = VioletAccent,
+                        accentColor = MaterialTheme.colorScheme.primary,
                         onClick = onNavigateToMatches,
                         modifier = Modifier.weight(1f)
                     )
@@ -251,7 +251,7 @@ fun DashboardScreen(
                         title = "قرارهای بازدید",
                         value = PersianFormatters.formatInt(userAppointments.size),
                         icon = Icons.Default.CalendarMonth,
-                        accentColor = AmberTertiary,
+                        accentColor = MaterialTheme.colorScheme.tertiary,
                         onClick = {},
                         modifier = Modifier.weight(1f)
                     )
@@ -446,7 +446,7 @@ fun DashboardScreen(
                             )
                             LinearProgressIndicator(
                                 progress = { count.toFloat() / maxDemand.toFloat() },
-                                color = EmeraldSecondary,
+                                color = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(8.dp)

@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -60,6 +61,9 @@ import com.google.firebase.FirebaseApp
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.decorView.isForceDarkAllowed = false
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -94,6 +98,12 @@ class MainActivity : FragmentActivity() {
             }
 
             LaunchedEffect(isDark) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.decorView.isForceDarkAllowed = false
+                }
+                window.decorView.setBackgroundColor(
+                    if (isDark) 0xFF090E1A.toInt() else 0xFFF4F6FB.toInt()
+                )
                 val barStyle = if (isDark) {
                     SystemBarStyle.dark(Color.TRANSPARENT)
                 } else {

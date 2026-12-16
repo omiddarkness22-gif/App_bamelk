@@ -312,9 +312,9 @@ private fun MatchCard(
     val isBuyerOwner = match.buyer.ownerId == currentUserId
     val buyerDisplayName = if (isBuyerOwner) match.buyer.name.ifBlank { "متقاضی" } else "متقاضی همکار"
     val scoreColor = when {
-        match.matchPercentage >= 85 -> EmeraldSecondary
-        match.matchPercentage >= 65 -> IndigoPrimary
-        else -> AmberTertiary
+        match.matchPercentage >= 85 -> MaterialTheme.colorScheme.secondary
+        match.matchPercentage >= 65 -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.tertiary
     }
 
     Card(
