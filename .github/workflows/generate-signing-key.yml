@@ -1,0 +1,42 @@
+name: Generate Signing Key (Run Once)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  generate-key:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Generate permanent signing keystore
+        run: |
+          mkdir -p out
+          keytool -genkeypair \
+            -keystore out/debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Bamelk,O=Bamelk,C=IR"
+          base64 -w 0 out/debug.keystore > out/DEBUG_KEYSTORE_BASE64.txt
+          keytool -list -v -keystore out/debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" > out/SHA1_INFO.txt
+          cat out/SHA1_INFO.txt
+          rm -f out/debug.keystore
+
+      - name: Upload Base64 Secret (expires in 1 day)
+        uses: actions/upload-artifact@v4
+        with:
+          name: bamelk-signing-key-once
+          path: |
+            out/DEBUG_KEYSTORE_BASE64.txt
+            out/SHA1_INFO.txt
+          retention-days: 1

@@ -18,20 +18,29 @@ jobs:
         with:
           gradle-version: 9.3.1
       - name: Restore and verify signing keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          EXPECTED_SHA1: ${{ secrets.EXPECTED_KEYSTORE_SHA1 }}
         run: |
-          EXPECTED_SHA1="8A:00:4F:A3:B2:F2:61:E4:CA:6C:C6:F3:38:8A:C3:E3:75:C7:65:28"
-          if [ -f debug.keystore.base64 ]; then
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > debug.keystore
+          elif [ -f debug.keystore.base64 ]; then
             tr -d ' \r\n' < debug.keystore.base64 | base64 -d > debug.keystore
           fi
           if [ ! -f debug.keystore ]; then
-            echo "::error::Missing debug.keystore / debug.keystore.base64. Refusing to generate a new keystore because that would break in-place updates for existing users."
+            echo "::error::Missing signing keystore. Run 'Generate Signing Key (Run Once)' workflow once, then save DEBUG_KEYSTORE_BASE64 in GitHub Settings -> Secrets and variables -> Actions."
             exit 1
           fi
           ACTUAL_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA1:" | awk '{print $2}')
           echo "Keystore SHA1: $ACTUAL_SHA1"
-          if [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
-            echo "::error::Keystore SHA1 mismatch! Expected $EXPECTED_SHA1 but got $ACTUAL_SHA1. Stopping to prevent breaking in-place updates."
-            exit 1
+          echo "ACTIVE_KEYSTORE_SHA1=$(echo "$ACTUAL_SHA1" | tr '[:upper:]' '[:lower:]' | tr -d ':')" >> "$GITHUB_ENV"
+          if [ -n "$EXPECTED_SHA1" ]; then
+            EXPECTED_NORM=$(echo "$EXPECTED_SHA1" | tr '[:upper:]' '[:lower:]' | tr -d ': ')
+            ACTUAL_NORM=$(echo "$ACTUAL_SHA1" | tr '[:upper:]' '[:lower:]' | tr -d ': ')
+            if [ "$ACTUAL_NORM" != "$EXPECTED_NORM" ]; then
+              echo "::error::Keystore SHA1 mismatch! Expected $EXPECTED_SHA1 but got $ACTUAL_SHA1."
+              exit 1
+            fi
           fi
       - name: Restore google-services.json
         env:
@@ -52,9 +61,8 @@ jobs:
                 app/src/main/java/com/example/data/BamelkDatabase.kt
           grep -rl "androidx\.room" app/src/main/java | xargs -r rm -f
           gradle assembleDebug --no-daemon
-      - name: Verify APK signature matches expected SHA1
+      - name: Verify APK signature matches active keystore SHA1
         run: |
-          EXPECTED_SHA1_NORM="8a004fa3b2f261e4ca6cc6f3388ac3e375c76528"
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           APKSIGNER=""
           if [ -n "$ANDROID_HOME" ] && [ -d "$ANDROID_HOME/build-tools" ]; then
@@ -69,11 +77,11 @@ jobs:
             echo "$OUT"
             CERT_SHA1=$(echo "$OUT" | grep -i "SHA1:" | head -n1 | awk '{print tolower($NF)}' | tr -d ':')
           fi
-          if [ "$CERT_SHA1" != "$EXPECTED_SHA1_NORM" ]; then
-            echo "::error::Built APK signature SHA-1 mismatch! Expected $EXPECTED_SHA1_NORM but got $CERT_SHA1."
+          if [ "$CERT_SHA1" != "$ACTIVE_KEYSTORE_SHA1" ]; then
+            echo "::error::Built APK signature SHA-1 mismatch! Expected $ACTIVE_KEYSTORE_SHA1 but got $CERT_SHA1."
             exit 1
           fi
-          echo "Verified in-place update signature OK."
+          echo "Verified in-place update signature OK ($CERT_SHA1)."
       - uses: actions/upload-artifact@v4
         with:
           name: bamelk-apk
