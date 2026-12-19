@@ -114,6 +114,7 @@ import com.example.data.User
 import com.example.data.UserRole
 import com.example.notifications.BamelkNotificationHelper
 import kotlinx.coroutines.flow.flowOf
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.NotificationsBottomSheet
 import com.example.ui.components.ProductTourDialog
 import com.example.ui.screens.AuthScreen
@@ -126,6 +127,9 @@ import com.example.ui.screens.MapViewScreen
 import com.example.ui.screens.MatchesScreen
 import com.example.ui.screens.PropertiesScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.util.AppUpdateCheckResult
+import com.example.util.AppUpdateChecker
+import com.example.util.AppUpdateInfo
 import com.example.util.MatchingEngine
 import com.example.util.PersianFormatters
 import com.example.viewmodel.BamelkUiState
@@ -175,6 +179,59 @@ fun BamelkRootApp(
     )
     val biometricLockEnabled by preferences.biometricLockEnabled
         .collectAsStateWithLifecycle(initialValue = null)
+
+    var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+
+    LaunchedEffect(cloudflareSession.baseUrl) {
+        val baseUrl = cloudflareSession.baseUrl.ifBlank { SessionPreferences.DEFAULT_CLOUDFLARE_BASE_URL }
+        val result = AppUpdateChecker.checkForUpdate(baseUrl)
+        if (result is AppUpdateCheckResult.UpdateAvailable) {
+            val dismissedTag = preferences.getDismissedUpdateVersion()
+            if (result.info.mandatory || dismissedTag != result.info.tag) {
+                pendingUpdate = result.info
+            }
+        }
+    }
+
+    val runManualUpdateCheck: (onResultMessage: (String) -> Unit) -> Unit = { onResultMessage ->
+        if (!isCheckingUpdate) {
+            isCheckingUpdate = true
+            scope.launch {
+                val baseUrl = cloudflareSession.baseUrl.ifBlank { SessionPreferences.DEFAULT_CLOUDFLARE_BASE_URL }
+                when (val result = AppUpdateChecker.checkForUpdate(baseUrl)) {
+                    is AppUpdateCheckResult.UpdateAvailable -> {
+                        pendingUpdate = result.info
+                    }
+                    AppUpdateCheckResult.UpToDate -> {
+                        onResultMessage("شما از آخرین نسخه باملک استفاده می‌کنید.")
+                    }
+                    is AppUpdateCheckResult.Error -> {
+                        onResultMessage(result.message)
+                    }
+                }
+                isCheckingUpdate = false
+            }
+        }
+    }
+
+    pendingUpdate?.let { updateInfo ->
+        AppUpdateDialog(
+            updateInfo = updateInfo,
+            onDownload = {
+                val opened = AppUpdateChecker.openDownloadInBrowser(context, updateInfo.downloadUrl)
+                if (opened && !updateInfo.mandatory) {
+                    pendingUpdate = null
+                }
+            },
+            onDismiss = {
+                scope.launch {
+                    preferences.setDismissedUpdateVersion(updateInfo.tag)
+                }
+                pendingUpdate = null
+            }
+        )
+    }
 
     val activeSession: ActiveAuthSession? = when {
         backendModeKey == BackendMode.CLOUDFLARE.key && cloudflareSession.isAuthenticated -> ActiveAuthSession(
@@ -374,6 +431,8 @@ fun BamelkRootApp(
                     uiState = uiState,
                     viewModel = viewModel,
                     snackbarHostState = snackbarHostState,
+                    isCheckingUpdate = isCheckingUpdate,
+                    onCheckForUpdates = { runManualUpdateCheck(viewModel::showToast) },
                     onSignOut = handleSignOut
                 )
             }
@@ -390,6 +449,8 @@ private fun AuthenticatedShell(
     uiState: BamelkUiState,
     viewModel: BamelkViewModel,
     snackbarHostState: SnackbarHostState,
+    isCheckingUpdate: Boolean,
+    onCheckForUpdates: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val navController = rememberNavController()
@@ -898,6 +959,8 @@ private fun AuthenticatedShell(
                                 onShowMessage = viewModel::showToast,
                                 onUpdateProfile = viewModel::updateProfile,
                                 onOpenTour = { showTourDialog = true },
+                                isCheckingUpdate = isCheckingUpdate,
+                                onCheckForUpdates = onCheckForUpdates,
                                 onLogout = onSignOut
                             )
                         }

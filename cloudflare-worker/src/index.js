@@ -708,6 +708,48 @@ export default {
       }
     }
 
+    // 1.5 Public App Version Check (proxies GitHub Releases for fast access)
+    if (path === "/api/app-version" && method === "GET") {
+      try {
+        const ghRes = await fetch(
+          "https://api.github.com/repos/omiddarkness22-gif/App_bamelk/releases/latest",
+          {
+            headers: {
+              Accept: "application/vnd.github+json",
+              "User-Agent": "bamelk-cloudflare-worker/1.0",
+            },
+            cf: { cacheTtl: 300, cacheEverything: true },
+          }
+        );
+        if (!ghRes.ok) {
+          return errorResponse("GitHub release check failed", 502);
+        }
+        const release = await ghRes.json();
+        const tag = String(release?.tag_name || "").trim();
+        const version = tag.replace(/^[vV]/, "").trim();
+        const assets = Array.isArray(release?.assets) ? release.assets : [];
+        const apkAsset = assets.find((a) => String(a?.name || "").toLowerCase().endsWith(".apk"));
+        const downloadUrl = String(apkAsset?.browser_download_url || release?.html_url || "").trim();
+        const releaseUrl = String(release?.html_url || "").trim();
+        return jsonResponse(
+          {
+            tag,
+            version,
+            name: String(release?.name || "").trim(),
+            changelog: String(release?.body || "").trim(),
+            downloadUrl,
+            releaseUrl,
+            publishedAt: String(release?.published_at || "").trim(),
+            mandatory: false,
+          },
+          200,
+          { ...corsHeaders, "Cache-Control": "public, max-age=300" }
+        );
+      } catch (err) {
+        return errorResponse("Update check error: " + String(err?.message || err), 502);
+      }
+    }
+
     if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 16) {
       return errorResponse(MSG.SECRET_MISSING, 500);
     }
