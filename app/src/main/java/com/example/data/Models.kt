@@ -39,9 +39,16 @@ enum class TransactionType(val labelFa: String) {
     companion object {
         fun fromString(value: String): TransactionType {
             val clean = value.trim()
-            return entries.firstOrNull {
-                it.name.equals(clean, ignoreCase = true) || it.labelFa == clean
-            } ?: SALE
+            val lower = clean.lowercase()
+            return when {
+                lower == "rent" || lower == "lease" ||
+                    clean.contains("اجاره") || clean.contains("رهن") -> RENT
+                lower == "sale" || lower == "buy" ||
+                    clean.contains("فروش") || clean.contains("خرید") -> SALE
+                else -> entries.firstOrNull {
+                    it.name.equals(clean, ignoreCase = true) || it.labelFa == clean
+                } ?: SALE
+            }
         }
     }
 }

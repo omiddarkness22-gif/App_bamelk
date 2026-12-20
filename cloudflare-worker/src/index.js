@@ -41,6 +41,8 @@ const MSG = {
   BUYER: "\u0645\u062a\u0642\u0627\u0636\u06cc",
   RENT: "\u0627\u062c\u0627\u0631\u0647",
   BUY: "\u062e\u0631\u06cc\u062f",
+  SALE_FA: "\u0641\u0631\u0648\u0634",
+  MORTGAGE_FA: "\u0631\u0647\u0646",
   NEW_PROP: "\u0645\u0644\u06a9 \u062c\u062f\u06cc\u062f ",
   NEW_BUYER: "\u0645\u062a\u0642\u0627\u0636\u06cc \u062c\u062f\u06cc\u062f ",
   BY: " \u062a\u0648\u0633\u0637 ",
@@ -180,6 +182,63 @@ function toBool(v) {
 function normalizeRole(role) {
   const upper = String(role || "").trim().toUpperCase();
   return upper === "ADMIN" || role === MSG.ADMIN_FA ? "ADMIN" : "CONSULTANT";
+}
+
+function normalizeTransactionType(raw) {
+  const clean = String(raw || "").trim();
+  const lower = clean.toLowerCase();
+  if (
+    lower === "rent" ||
+    lower === "lease" ||
+    clean.includes(MSG.RENT) ||
+    clean.includes(MSG.MORTGAGE_FA)
+  ) {
+    return "RENT";
+  }
+  if (
+    lower === "sale" ||
+    lower === "buy" ||
+    clean.includes(MSG.SALE_FA) ||
+    clean.includes(MSG.BUY)
+  ) {
+    return "SALE";
+  }
+  return "SALE";
+}
+
+async function resolvePropertyTransactionType(env, rawValue, existingValue = null) {
+  const canonical = normalizeTransactionType(rawValue);
+  const existingClean = String(existingValue || "").trim();
+  const existingIsGenericUpper = existingClean === "SALE" || existingClean === "RENT";
+  if (existingClean && !existingIsGenericUpper && normalizeTransactionType(existingClean) === canonical) {
+    return existingClean;
+  }
+
+  try {
+    const res = await env.DB.prepare(
+      "SELECT transactionType, COUNT(*) AS cnt FROM properties WHERE transactionType IS NOT NULL AND TRIM(transactionType) != '' GROUP BY transactionType ORDER BY cnt DESC"
+    ).all();
+    const rows = Array.isArray(res?.results) ? res.results : [];
+    const match = rows.find((r) => {
+      const val = String(r?.transactionType || "").trim();
+      if (!val || val === "SALE" || val === "RENT") return false;
+      return normalizeTransactionType(val) === canonical;
+    });
+    if (match) {
+      return String(match.transactionType).trim();
+    }
+    // Check if the web app consistently uses lowercase English ("sale"/"rent") for the opposite type
+    const otherLower = rows.some((r) => {
+      const val = String(r?.transactionType || "").trim();
+      return val === "sale" || val === "rent";
+    });
+    if (otherLower) {
+      return canonical === "RENT" ? "rent" : "sale";
+    }
+  } catch {
+    // Fall back safely to Persian label used by bamelkdez.ir
+  }
+  return canonical === "RENT" ? MSG.RENT : MSG.SALE_FA;
 }
 
 function toHex(bytes) {
@@ -996,7 +1055,7 @@ export default {
           id,
           title,
           clampString(body.type || "APARTMENT", 100),
-          clampString(body.transactionType || "SALE", 50),
+          await resolvePropertyTransactionType(env, body.transactionType || "SALE", null),
           Math.max(0, Number(body.price) || 0),
           body.deposit != null ? Math.max(0, Number(body.deposit) || 0) : null,
           body.rent != null ? Math.max(0, Number(body.rent) || 0) : null,
@@ -1075,7 +1134,7 @@ export default {
         .bind(
           title,
           clampString(body.type || existing.type, 100),
-          clampString(body.transactionType || existing.transactionType, 50),
+          await resolvePropertyTransactionType(env, body.transactionType || existing.transactionType, existing.transactionType),
           Math.max(0, Number(body.price) || 0),
           body.deposit != null ? Math.max(0, Number(body.deposit) || 0) : null,
           body.rent != null ? Math.max(0, Number(body.rent) || 0) : null,
@@ -1153,7 +1212,7 @@ export default {
         .run();
 
       if (!isPrivate) {
-        const typeStr = body.transactionType === "RENT" ? MSG.RENT : MSG.BUY;
+        const typeStr = normalizeTransactionType(body.transactionType) === "RENT" ? MSG.RENT : MSG.BUY;
         await notifyAllowedViewers(env, userRow, `${MSG.NEW_BUYER}(${typeStr})${MSG.BY}${myDisplayName}${MSG.CREATED}`);
       }
       return jsonResponse({ ok: true, id }, 201, corsHeaders);

@@ -575,7 +575,7 @@ object CloudflareApiClient {
         id = id,
         title = title,
         type = type.name,
-        transactionType = transactionType.name,
+        transactionType = transactionType.labelFa,
         price = price,
         deposit = deposit,
         rent = rent,
