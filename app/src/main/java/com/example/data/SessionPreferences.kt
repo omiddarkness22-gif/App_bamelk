@@ -35,6 +35,8 @@ class SessionPreferences(private val context: Context) {
         val SHOWN_NOTIFICATION_IDS = stringSetPreferencesKey("shown_notification_ids")
         val NOTIFIED_EXPIRED_PROPERTY_KEYS = stringSetPreferencesKey("notified_expired_property_keys")
         val DISMISSED_UPDATE_VERSION = stringPreferencesKey("dismissed_update_version")
+        val FAVORITE_PROPERTY_IDS = stringSetPreferencesKey("favorite_property_ids")
+        val FAVORITE_BUYER_IDS = stringSetPreferencesKey("favorite_buyer_ids")
         val BIOMETRIC_LOCK_ENABLED = booleanPreferencesKey("biometric_lock_enabled")
         val HAS_PROMPTED_BIOMETRIC = booleanPreferencesKey("has_prompted_biometric")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -46,6 +48,8 @@ class SessionPreferences(private val context: Context) {
     }
 
     val hasCompletedTour: Flow<Boolean> = context.dataStore.data.map { it[Keys.HAS_COMPLETED_TOUR] ?: false }
+    val favoritePropertyIds: Flow<Set<String>> = context.dataStore.data.map { it[Keys.FAVORITE_PROPERTY_IDS] ?: emptySet() }
+    val favoriteBuyerIds: Flow<Set<String>> = context.dataStore.data.map { it[Keys.FAVORITE_BUYER_IDS] ?: emptySet() }
     val divarBotActive: Flow<Boolean> = context.dataStore.data.map { it[Keys.DIVAR_BOT_ACTIVE] ?: true }
     val biometricLockEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.BIOMETRIC_LOCK_ENABLED] ?: false }
     val hasPromptedBiometric: Flow<Boolean> = context.dataStore.data.map { it[Keys.HAS_PROMPTED_BIOMETRIC] ?: false }
@@ -155,6 +159,30 @@ class SessionPreferences(private val context: Context) {
                 prefs.remove(Keys.DISMISSED_UPDATE_VERSION)
             } else {
                 prefs[Keys.DISMISSED_UPDATE_VERSION] = tag.trim()
+            }
+        }
+    }
+
+    suspend fun toggleFavoriteProperty(propertyId: String) {
+        if (propertyId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITE_PROPERTY_IDS] ?: emptySet()
+            prefs[Keys.FAVORITE_PROPERTY_IDS] = if (propertyId in current) {
+                current - propertyId
+            } else {
+                current + propertyId
+            }
+        }
+    }
+
+    suspend fun toggleFavoriteBuyer(buyerId: String) {
+        if (buyerId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITE_BUYER_IDS] ?: emptySet()
+            prefs[Keys.FAVORITE_BUYER_IDS] = if (buyerId in current) {
+                current - buyerId
+            } else {
+                current + buyerId
             }
         }
     }

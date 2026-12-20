@@ -51,28 +51,44 @@ object AppUpdateChecker {
             .build()
     }
 
-    suspend fun checkForUpdate(cloudflareBaseUrl: String): AppUpdateCheckResult =
+    suspend fun checkForUpdate(
+        cloudflareBaseUrl: String,
+        bypassCache: Boolean = false
+    ): AppUpdateCheckResult =
         withContext(Dispatchers.IO) {
             val workerUrl = cloudflareBaseUrl.trim().trimEnd('/')
             val candidates = buildList {
                 if (workerUrl.startsWith("https://")) {
-                    add("$workerUrl/api/app-version" to true)
+                    val endpoint = if (bypassCache) {
+                        "$workerUrl/api/app-version?t=${System.currentTimeMillis()}"
+                    } else {
+                        "$workerUrl/api/app-version"
+                    }
+                    add(endpoint to true)
                 }
                 add(GITHUB_LATEST_RELEASE_URL to false)
             }
 
             var lastError: String? = null
+            var gotValidResponse = false
             for ((url, isWorkerEndpoint) in candidates) {
-                val parsed = fetchReleaseInfo(url, isWorkerEndpoint)
+                val parsed = fetchReleaseInfo(url, isWorkerEndpoint, bypassCache)
                 if (parsed.isSuccess) {
                     val info = parsed.getOrNull()
-                    if (info != null && isNewerVersion(info)) {
-                        return@withContext AppUpdateCheckResult.UpdateAvailable(info)
+                    if (info != null) {
+                        gotValidResponse = true
+                        if (isNewerVersion(info)) {
+                            return@withContext AppUpdateCheckResult.UpdateAvailable(info)
+                        }
+                        return@withContext AppUpdateCheckResult.UpToDate
                     }
-                    return@withContext AppUpdateCheckResult.UpToDate
                 } else {
                     lastError = parsed.exceptionOrNull()?.localizedMessage
                 }
+            }
+
+            if (gotValidResponse) {
+                return@withContext AppUpdateCheckResult.UpToDate
             }
 
             AppUpdateCheckResult.Error(
@@ -80,12 +96,21 @@ object AppUpdateChecker {
             )
         }
 
-    private fun fetchReleaseInfo(url: String, isWorkerEndpoint: Boolean): Result<AppUpdateInfo?> =
+    private fun fetchReleaseInfo(
+        url: String,
+        isWorkerEndpoint: Boolean,
+        bypassCache: Boolean
+    ): Result<AppUpdateInfo?> =
         runCatching {
             val reqBuilder = Request.Builder()
                 .url(url)
                 .header("Accept", if (isWorkerEndpoint) "application/json" else "application/vnd.github+json")
                 .header("User-Agent", "Bamelk-Android/${BuildConfig.VERSION_NAME}")
+                .apply {
+                    if (bypassCache) {
+                        header("Cache-Control", "no-cache")
+                    }
+                }
                 .get()
 
             client.newCall(reqBuilder.build()).execute().use { response ->
@@ -107,16 +132,21 @@ object AppUpdateChecker {
         val releaseUrl = obj["releaseUrl"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val targetUrl = pickSafeHttpsUrl(downloadUrl, releaseUrl) ?: return null
 
+        val rawTitle = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val rawChangelog = obj["changelog"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val serverMandatory = obj["mandatory"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+        val isMandatory = serverMandatory || hasMandatoryMarker(rawTitle, rawChangelog)
+
         return AppUpdateInfo(
             tag = tag.ifBlank { version },
             versionName = version.ifBlank { tag },
             versionCode = obj["versionCode"]?.jsonPrimitive?.intOrNull,
-            title = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
-            changelog = obj["changelog"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+            title = stripMandatoryMarkers(rawTitle),
+            changelog = stripMandatoryMarkers(rawChangelog),
             downloadUrl = targetUrl,
             releaseUrl = pickSafeHttpsUrl(releaseUrl).orEmpty(),
             publishedAt = obj["publishedAt"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
-            mandatory = obj["mandatory"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+            mandatory = isMandatory
         )
     }
 
@@ -142,18 +172,36 @@ object AppUpdateChecker {
             .orEmpty()
 
         val targetUrl = pickSafeHttpsUrl(apkAssetUrl, htmlUrl) ?: return null
+        val rawTitle = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val rawChangelog = obj["body"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val isMandatory = hasMandatoryMarker(rawTitle, rawChangelog)
 
         return AppUpdateInfo(
             tag = tag,
             versionName = normalizeVersionLabel(tag),
             versionCode = null,
-            title = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
-            changelog = obj["body"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+            title = stripMandatoryMarkers(rawTitle),
+            changelog = stripMandatoryMarkers(rawChangelog),
             downloadUrl = targetUrl,
             releaseUrl = pickSafeHttpsUrl(htmlUrl).orEmpty(),
             publishedAt = obj["published_at"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
-            mandatory = false
+            mandatory = isMandatory
         )
+    }
+
+    private val mandatoryRegex = Regex(
+        """(?i)(\[\s*(?:mandatory|force|required|اجباری|الزامی)\s*\]|#(mandatory|force|اجباری|الزامی))"""
+    )
+
+    private fun hasMandatoryMarker(title: String, changelog: String): Boolean {
+        return mandatoryRegex.containsMatchIn(title) || mandatoryRegex.containsMatchIn(changelog)
+    }
+
+    private fun stripMandatoryMarkers(text: String): String {
+        return text
+            .replace(mandatoryRegex, "")
+            .replace(Regex("""[ \t]{2,}"""), " ")
+            .trim()
     }
 
     private fun pickSafeHttpsUrl(vararg candidates: String): String? {
@@ -201,7 +249,7 @@ object AppUpdateChecker {
 
     private fun parseNumericParts(raw: String): List<Int> {
         val cleaned = normalizeVersionLabel(raw)
-        val match = Regex("""^\d+(?:\.\d+)*""").find(cleaned) ?: return emptyList()
+        val match = Regex("""\d+(?:\.\d+)*""").find(cleaned) ?: return emptyList()
         return match.value.split(".").mapNotNull { it.toIntOrNull() }
     }
 

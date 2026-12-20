@@ -711,15 +711,19 @@ export default {
     // 1.5 Public App Version Check (proxies GitHub Releases for fast access)
     if (path === "/api/app-version" && method === "GET") {
       try {
+        const bypassCache = url.searchParams.has("t");
+        const fetchOpts = {
+          headers: {
+            Accept: "application/vnd.github+json",
+            "User-Agent": "bamelk-cloudflare-worker/1.0",
+          },
+        };
+        if (!bypassCache) {
+          fetchOpts.cf = { cacheTtl: 60, cacheEverything: true };
+        }
         const ghRes = await fetch(
           "https://api.github.com/repos/omiddarkness22-gif/App_bamelk/releases/latest",
-          {
-            headers: {
-              Accept: "application/vnd.github+json",
-              "User-Agent": "bamelk-cloudflare-worker/1.0",
-            },
-            cf: { cacheTtl: 300, cacheEverything: true },
-          }
+          fetchOpts
         );
         if (!ghRes.ok) {
           return errorResponse("GitHub release check failed", 502);
@@ -731,19 +735,30 @@ export default {
         const apkAsset = assets.find((a) => String(a?.name || "").toLowerCase().endsWith(".apk"));
         const downloadUrl = String(apkAsset?.browser_download_url || release?.html_url || "").trim();
         const releaseUrl = String(release?.html_url || "").trim();
+        const rawName = String(release?.name || "").trim();
+        const rawBody = String(release?.body || "").trim();
+        const mandatoryPattern = "(\\[\\s*(?:mandatory|force|required|\\u0627\\u062c\\u0628\\u0627\\u0631\\u06cc|\\u0627\\u0644\\u0632\\u0627\\u0645\\u06cc)\\s*\\]|#(mandatory|force|\\u0627\\u062c\\u0628\\u0627\\u0631\\u06cc|\\u0627\\u0644\\u0632\\u0627\\u0645\\u06cc))";
+        const mandatoryTestRe = new RegExp(mandatoryPattern, "i");
+        const mandatoryStripRe = new RegExp(mandatoryPattern, "gi");
+        const mandatory = mandatoryTestRe.test(rawName) || mandatoryTestRe.test(rawBody);
+        const cleanName = rawName.replace(mandatoryStripRe, "").replace(/[ \t]{2,}/g, " ").trim();
+        const cleanBody = rawBody.replace(mandatoryStripRe, "").replace(/[ \t]{2,}/g, " ").trim();
         return jsonResponse(
           {
             tag,
             version,
-            name: String(release?.name || "").trim(),
-            changelog: String(release?.body || "").trim(),
+            name: cleanName,
+            changelog: cleanBody,
             downloadUrl,
             releaseUrl,
             publishedAt: String(release?.published_at || "").trim(),
-            mandatory: false,
+            mandatory,
           },
           200,
-          { ...corsHeaders, "Cache-Control": "public, max-age=300" }
+          {
+            ...corsHeaders,
+            "Cache-Control": bypassCache ? "no-store" : "public, max-age=60",
+          }
         );
       } catch (err) {
         return errorResponse("Update check error: " + String(err?.message || err), 502);

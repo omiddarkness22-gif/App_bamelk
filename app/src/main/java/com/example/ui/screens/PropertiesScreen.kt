@@ -29,17 +29,18 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.Bed
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -61,27 +62,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.Property
 import com.example.data.PropertyStatus
 import com.example.data.PropertyType
+import com.example.data.SessionPreferences
 import com.example.data.TransactionType
 import com.example.data.User
 import com.example.data.UserRole
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.PropertyImage
 import com.example.util.PersianFormatters
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -104,6 +111,11 @@ fun PropertiesScreen(
     var onlyMine by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
     var priceRangeMillions by remember { mutableStateOf(0f..25_000f) }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val preferences = remember(context) { SessionPreferences(context) }
+    val favoritePropertyIds by preferences.favoritePropertyIds.collectAsStateWithLifecycle(initialValue = emptySet())
 
     var showFormDialog by remember { mutableStateOf(false) }
     var editingProperty by remember { mutableStateOf<Property?>(null) }
@@ -365,38 +377,24 @@ fun PropertiesScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 88.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(filteredProperties, key = { it.id }) { prop ->
                         val isOwner = prop.ownerId == currentUser.id
-                        val canManage = isOwner || currentUser.role == UserRole.ADMIN
                         val isExpired = prop.status == PropertyStatus.AVAILABLE &&
                             (nowMillis - prop.createdAt) >= thirtyDaysMillis
-                        val owner = allUsers.firstOrNull { it.id == prop.ownerId }
+                        val isFavorite = prop.id in favoritePropertyIds
 
                         PropertyCard(
                             property = prop,
-                            ownerName = owner?.displayName?.ifBlank { owner.name } ?: "باملک",
                             isOwner = isOwner,
-                            canManage = canManage,
                             isExpired = isExpired,
+                            isFavorite = isFavorite,
+                            onToggleFavorite = {
+                                scope.launch { preferences.toggleFavoriteProperty(prop.id) }
+                            },
                             onClick = { viewingProperty = prop },
-                            onEdit = {
-                                editingProperty = prop
-                                showFormDialog = true
-                            },
-                            onTogglePrivate = {
-                                onSaveProperty(prop.copy(isPrivate = !prop.isPrivate), false)
-                            },
-                            onToggleContract = {
-                                val nextStatus = if (prop.status == PropertyStatus.AVAILABLE) {
-                                    if (prop.transactionType == TransactionType.SALE) PropertyStatus.SOLD else PropertyStatus.RENTED
-                                } else {
-                                    PropertyStatus.AVAILABLE
-                                }
-                                onStatusChange(prop, nextStatus)
-                            },
                             onRenew = { onRenewProperty(prop.id) },
                             onDelete = { deletingProperty = prop }
                         )
@@ -423,6 +421,9 @@ fun PropertiesScreen(
                 deletingProperty = freshProp
             },
             onStatusChange = { st -> onStatusChange(freshProp, st) },
+            onTogglePrivate = {
+                onSaveProperty(freshProp.copy(isPrivate = !freshProp.isPrivate), false)
+            },
             onDismiss = { viewingProperty = null }
         )
     }
@@ -460,437 +461,327 @@ fun PropertiesScreen(
 @Composable
 private fun PropertyCard(
     property: Property,
-    ownerName: String,
     isOwner: Boolean,
-    canManage: Boolean,
     isExpired: Boolean,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
-    onEdit: () -> Unit,
-    onTogglePrivate: () -> Unit,
-    onToggleContract: () -> Unit,
     onRenew: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val validImages = remember(property.images) {
+        property.images.map { it.trim() }.filter { it.isNotEmpty() }
+    }
+    val firstImg = validImages.firstOrNull()
+
+    val subtitleText = remember(property.address, property.description, property.type, property.transactionType) {
+        val locationOrDesc = property.address?.trim()?.takeIf { it.isNotBlank() }
+            ?: property.description.trim().takeIf { it.isNotBlank() }
+            ?: property.type.labelFa
+        "$locationOrDesc · ${property.transactionType.labelFa}"
+    }
+
+    val priceLabel = remember(property.transactionType, property.price, property.deposit, property.rent) {
+        if (property.transactionType == TransactionType.SALE) {
+            PersianFormatters.formatPriceToman(property.price)
+        } else {
+            val dep = property.deposit ?: 0L
+            val rent = property.rent ?: 0L
+            when {
+                dep > 0L && rent > 0L ->
+                    "${PersianFormatters.formatShortPriceCompact(dep)} رهن · ${PersianFormatters.formatShortPriceCompact(rent)} اجاره"
+                dep > 0L -> "رهن ${PersianFormatters.formatPriceToman(dep)}"
+                rent > 0L -> "اجاره ${PersianFormatters.formatPriceToman(rent)}"
+                else -> "توافقی"
+            }
+        }
+    }
+
+    val specItems = remember(property.rooms, property.yearBuilt, property.floor, property.area) {
+        buildList {
+            val validRooms = property.rooms?.takeIf { it > 0 }
+            val validYear = property.yearBuilt?.takeIf { it > 1200 }
+            val validFloor = property.floor?.takeIf { it >= 0 }
+            val validArea = property.area?.takeIf { it > 0.0 }
+
+            if (validRooms != null) {
+                add(Icons.Outlined.Bed to "${PersianFormatters.formatInt(validRooms)} خواب")
+            }
+            if (validYear != null) {
+                add(Icons.Outlined.CalendarToday to PersianFormatters.toPersianDigits(validYear.toString()))
+            } else if (validFloor != null) {
+                val floorLabel = if (validFloor == 0) "همکف" else "طبقه ${PersianFormatters.formatInt(validFloor)}"
+                add(Icons.Outlined.Layers to floorLabel)
+            }
+            if (validArea != null) {
+                add(Icons.Outlined.OpenInFull to "${PersianFormatters.formatNumber(validArea.toLong())} متر")
+            }
+        }
+    }
+
     Card(
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .testTag("property_card_${property.id}")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // 1. Top Media Area (always displayed — photo or sleek placeholder matching web design)
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(192.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.surfaceContainerHighest,
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            )
-                        )
-                    )
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                val validImages = remember(property.images) {
-                    property.images.map { it.trim() }.filter { it.isNotEmpty() }
-                }
-                val firstImg = validImages.firstOrNull()
-                var imageLoaded by remember(firstImg) { mutableStateOf(false) }
-
-                PropertyImage(
-                    rawImage = firstImg,
-                    contentDescription = property.title,
-                    contentScale = ContentScale.Crop,
-                    placeholderIconSize = 56.dp,
-                    showPlaceholderOnEmptyOrError = true,
-                    onLoadedStateChange = { imageLoaded = it },
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (imageLoaded) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.12f),
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = 0.45f)
-                                    )
-                                )
-                            )
-                    )
-                }
-
-                // Top-Start (Right in RTL): Property Type Pill + Optional Private Badge
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                // Start (Right in RTL): Rounded square thumbnail or building placeholder
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(14.dp)
+                        .size(102.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shadowElevation = 2.dp
-                    ) {
-                        Text(
-                            text = property.type.labelFa,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                    if (firstImg != null) {
+                        var imageLoaded by remember(firstImg) { mutableStateOf(false) }
+                        PropertyImage(
+                            rawImage = firstImg,
+                            contentDescription = property.title,
+                            contentScale = ContentScale.Crop,
+                            placeholderIconSize = 32.dp,
+                            showPlaceholderOnEmptyOrError = false,
+                            onLoadedStateChange = { imageLoaded = it },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (!imageLoaded) {
+                            Icon(
+                                imageVector = Icons.Outlined.Apartment,
+                                contentDescription = property.title,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Apartment,
+                            contentDescription = property.title,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.size(36.dp)
                         )
                     }
+
+                    // Top-Start (top-right in RTL): photo count badge e.g. ۵+
+                    if (validImages.size > 1) {
+                        Surface(
+                            shape = RoundedCornerShape(7.dp),
+                            color = Color.Black.copy(alpha = 0.65f),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(6.dp)
+                        ) {
+                            Text(
+                                text = "${PersianFormatters.formatInt(validImages.size)}+",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    // Tiny lock badge when private
                     if (property.isPrivate) {
                         Surface(
-                            shape = RoundedCornerShape(50),
+                            shape = RoundedCornerShape(7.dp),
                             color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.92f),
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = "خصوصی",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Bottom-End (Left in RTL): Transaction Type dark pill (فروش / رهن و اجاره)
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color.Black.copy(alpha = 0.72f),
-                    contentColor = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(14.dp)
-                ) {
-                    Text(
-                        text = property.transactionType.labelFa,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                    )
-                }
-
-                // Bottom-Start (Right in RTL): Multi-image count pill when > 1 photo
-                if (validImages.size > 1) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color.Black.copy(alpha = 0.65f),
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.PhotoLibrary,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = "خصوصی",
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier
+                                    .padding(4.dp)
+                                    .size(12.dp)
                             )
+                        }
+                    }
+
+                    // Compact status overlay when Sold / Rented
+                    if (property.status != PropertyStatus.AVAILABLE) {
+                        Surface(
+                            shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.92f),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                        ) {
                             Text(
-                                text = "${PersianFormatters.formatInt(validImages.size)} تصویر",
+                                text = property.status.labelFa,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onError,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
                             )
                         }
                     }
                 }
 
-                // Center status overlay if Sold / Rented
-                if (property.status != PropertyStatus.AVAILABLE) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.92f),
-                        contentColor = MaterialTheme.colorScheme.onError,
-                        modifier = Modifier.align(Alignment.Center)
-                    ) {
-                        Text(
-                            text = property.status.labelFa,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp)
-                        )
-                    }
-                }
-            }
-
-            // 2. Center Details Area (Title, Large Full Emerald Price, Description)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = property.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                val priceLabel = if (property.transactionType == TransactionType.SALE) {
-                    PersianFormatters.formatPriceToman(property.price)
-                } else {
-                    val depText = PersianFormatters.formatPriceToman(property.deposit)
-                    val rentText = if (property.rent != null && property.rent > 0L) {
-                        " • اجاره ${PersianFormatters.formatPriceToman(property.rent)}"
-                    } else {
-                        " (رهن کامل)"
-                    }
-                    "رهن $depText$rentText"
-                }
-
-                Text(
-                    text = priceLabel,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.secondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Text(
-                    text = property.description.trim().ifBlank { "بدون توضیحات اضافی..." },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            HorizontalDivider(
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            )
-
-            // 3. Bottom Meta + Action Strip (Consultant + Date, Contract + Details + Edit/Privacy/Delete)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                // Middle: Title, Address · Transaction, Emerald Price, Compact Specs
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Person,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = ownerName,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = property.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
 
                     Text(
-                        text = PersianFormatters.formatShamsiDate(property.createdAt),
+                        text = subtitleText,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = priceLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    if (specItems.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            specItems.forEach { (icon, label) ->
+                                CompactSpecItem(icon = icon, label = label)
+                            }
+                        }
+                    }
+                }
+
+                // End (Left in RTL): Favorite heart button (48.dp touch target)
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier
+                        .align(Alignment.Top)
+                        .testTag("property_favorite_${property.id}")
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (isFavorite) "حذف از علاقه‌مندی" else "افزودن به علاقه‌مندی",
+                        tint = if (isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.size(22.dp)
                     )
                 }
+            }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            if (isExpired && isOwner) {
+                Surface(
+                    shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    // Start (Right in RTL): ثبت قرارداد / بازگردانی
-                    if (canManage) {
-                        TextButton(
-                            onClick = onToggleContract,
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("property_contract_${property.id}")
-                        ) {
-                            Text(
-                                text = if (property.status == PropertyStatus.AVAILABLE) "ثبت قرارداد" else "بازگردانی به موجود",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (property.status == PropertyStatus.AVAILABLE) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
-                                    MaterialTheme.colorScheme.tertiary
-                                }
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = property.status.labelFa,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (property.status == PropertyStatus.AVAILABLE) {
-                                MaterialTheme.colorScheme.secondary
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            }
-                        )
-                    }
-
-                    // Middle + End (Left in RTL): جزئیات + Edit / Privacy / Delete
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        TextButton(
-                            onClick = onClick,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("property_details_${property.id}")
-                        ) {
-                            Text(
-                                text = "جزئیات",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        if (canManage) {
-                            IconButton(
-                                onClick = onEdit,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("property_edit_${property.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Edit,
-                                    contentDescription = "ویرایش ملک",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onTogglePrivate,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("property_privacy_${property.id}")
-                            ) {
-                                Icon(
-                                    imageVector = if (property.isPrivate) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                    contentDescription = if (property.isPrivate) "تغییر به عمومی" else "تغییر به خصوصی",
-                                    tint = if (property.isPrivate) {
-                                        MaterialTheme.colorScheme.tertiary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onDelete,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("property_delete_${property.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Delete,
-                                    contentDescription = "حذف ملک",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (isExpired && isOwner) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "مهلت ۳۰ روزه این فایل به پایان رسیده است.",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
+                            Icon(
+                                Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "مهلت ۳۰ روزه تمام شده",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            TextButton(
+                                onClick = onRenew,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.testTag("renew_property_${property.id}")
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("تمدید", style = MaterialTheme.typography.labelMedium)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = onRenew,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("renew_property_${property.id}")
-                                ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("تمدید ۳۰ روزه")
-                                }
-                                OutlinedButton(
-                                    onClick = onDelete,
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    )
-                                ) {
-                                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("حذف")
-                                }
+                            TextButton(
+                                onClick = onDelete,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                )
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("حذف", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CompactSpecItem(
+    icon: ImageVector,
+    label: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

@@ -73,14 +73,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -180,18 +185,41 @@ fun BamelkRootApp(
     val biometricLockEnabled by preferences.biometricLockEnabled
         .collectAsStateWithLifecycle(initialValue = null)
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
+    var lastAutoUpdateCheckMs by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(cloudflareSession.baseUrl) {
-        val baseUrl = cloudflareSession.baseUrl.ifBlank { SessionPreferences.DEFAULT_CLOUDFLARE_BASE_URL }
-        val result = AppUpdateChecker.checkForUpdate(baseUrl)
-        if (result is AppUpdateCheckResult.UpdateAvailable) {
-            val dismissedTag = preferences.getDismissedUpdateVersion()
-            if (result.info.mandatory || dismissedTag != result.info.tag) {
-                pendingUpdate = result.info
+    val runAutoUpdateCheck: () -> Unit = {
+        val now = System.currentTimeMillis()
+        if (!isCheckingUpdate && (now - lastAutoUpdateCheckMs) >= 3 * 60 * 1000L) {
+            lastAutoUpdateCheckMs = now
+            scope.launch {
+                val baseUrl = cloudflareSession.baseUrl.ifBlank { SessionPreferences.DEFAULT_CLOUDFLARE_BASE_URL }
+                val result = AppUpdateChecker.checkForUpdate(baseUrl, bypassCache = false)
+                if (result is AppUpdateCheckResult.UpdateAvailable) {
+                    val dismissedTag = preferences.getDismissedUpdateVersion()
+                    if (result.info.mandatory || dismissedTag != result.info.tag) {
+                        pendingUpdate = result.info
+                    }
+                }
             }
         }
+    }
+
+    LaunchedEffect(cloudflareSession.baseUrl) {
+        lastAutoUpdateCheckMs = 0L
+        runAutoUpdateCheck()
+    }
+
+    DisposableEffect(lifecycleOwner, cloudflareSession.baseUrl) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                runAutoUpdateCheck()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val runManualUpdateCheck: (onResultMessage: (String) -> Unit) -> Unit = { onResultMessage ->
@@ -199,7 +227,7 @@ fun BamelkRootApp(
             isCheckingUpdate = true
             scope.launch {
                 val baseUrl = cloudflareSession.baseUrl.ifBlank { SessionPreferences.DEFAULT_CLOUDFLARE_BASE_URL }
-                when (val result = AppUpdateChecker.checkForUpdate(baseUrl)) {
+                when (val result = AppUpdateChecker.checkForUpdate(baseUrl, bypassCache = true)) {
                     is AppUpdateCheckResult.UpdateAvailable -> {
                         pendingUpdate = result.info
                     }
@@ -225,10 +253,12 @@ fun BamelkRootApp(
                 }
             },
             onDismiss = {
-                scope.launch {
-                    preferences.setDismissedUpdateVersion(updateInfo.tag)
+                if (!updateInfo.mandatory) {
+                    scope.launch {
+                        preferences.setDismissedUpdateVersion(updateInfo.tag)
+                    }
+                    pendingUpdate = null
                 }
-                pendingUpdate = null
             }
         )
     }

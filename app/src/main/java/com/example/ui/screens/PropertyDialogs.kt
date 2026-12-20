@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
@@ -77,6 +79,7 @@ import com.example.data.PropertyStatus
 import com.example.data.PropertyType
 import com.example.data.TransactionType
 import com.example.data.User
+import com.example.data.UserRole
 import com.example.ui.components.ContactPickerIconButton
 import com.example.ui.components.OsmMapPickerView
 import com.example.ui.components.PriceOutlinedField
@@ -96,10 +99,12 @@ fun PropertyDetailsDialog(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onStatusChange: (PropertyStatus) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onTogglePrivate: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isOwner = property.ownerId == currentUser.id
+    val canManage = isOwner || currentUser.role == UserRole.ADMIN
     val consultantDisplayName = ownerUser?.displayName?.ifBlank { ownerUser.name } ?: "مشاور باملک"
 
     Dialog(
@@ -142,7 +147,21 @@ fun PropertyDetailsDialog(
                         ) {
                             Icon(Icons.Default.Share, contentDescription = "اشتراک‌گذاری ملک")
                         }
-                        if (isOwner) {
+                        if (canManage) {
+                            if (onTogglePrivate != null) {
+                                IconButton(
+                                    onClick = onTogglePrivate,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("toggle_private_property_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (property.isPrivate) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        contentDescription = if (property.isPrivate) "تغییر به عمومی" else "تغییر به خصوصی",
+                                        tint = if (property.isPrivate) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = onEdit,
                                 modifier = Modifier
@@ -266,8 +285,8 @@ fun PropertyDetailsDialog(
                         }
                     }
 
-                    // Status Changer for owner
-                    if (isOwner) {
+                    // Status Changer for owner/admin
+                    if (canManage) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("وضعیت فایل:", style = MaterialTheme.typography.labelLarge)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
