@@ -43,6 +43,16 @@ const MSG = {
   BUY: "\u062e\u0631\u06cc\u062f",
   SALE_FA: "\u0641\u0631\u0648\u0634",
   MORTGAGE_FA: "\u0631\u0647\u0646",
+  VILLA_FA: "\u0648\u06cc\u0644\u0627\u06cc\u06cc",
+  VILLA_SHORT: "\u0648\u06cc\u0644\u0627",
+  APARTMENT_FA: "\u0622\u067e\u0627\u0631\u062a\u0645\u0627\u0646",
+  LAND_FA: "\u0632\u0645\u06cc\u0646",
+  GARDEN_FA: "\u0628\u0627\u063a",
+  SHOP_FA: "\u0645\u063a\u0627\u0632\u0647",
+  COMMERCIAL_FA: "\u062a\u062c\u0627\u0631\u06cc",
+  AVAILABLE_FA: "\u0645\u0648\u062c\u0648\u062f",
+  SOLD_FA: "\u0641\u0631\u0648\u062e\u062a\u0647",
+  RENTED_FA: "\u0627\u062c\u0627\u0631\u0647 \u0631\u0641\u062a\u0647",
   NEW_PROP: "\u0645\u0644\u06a9 \u062c\u062f\u06cc\u062f ",
   NEW_BUYER: "\u0645\u062a\u0642\u0627\u0636\u06cc \u062c\u062f\u06cc\u062f ",
   BY: " \u062a\u0648\u0633\u0637 ",
@@ -239,6 +249,134 @@ async function resolvePropertyTransactionType(env, rawValue, existingValue = nul
     // Fall back safely to Persian label used by bamelkdez.ir
   }
   return canonical === "RENT" ? MSG.RENT : MSG.SALE_FA;
+}
+
+function normalizePropertyType(raw) {
+  const clean = String(raw || "").trim();
+  const lower = clean.toLowerCase();
+  if (lower === "villa" || clean.includes(MSG.VILLA_SHORT)) return "VILLA";
+  if (lower === "land" || clean.includes(MSG.LAND_FA) || clean.includes(MSG.GARDEN_FA)) return "LAND";
+  if (lower === "shop" || clean.includes(MSG.SHOP_FA) || clean.includes(MSG.COMMERCIAL_FA)) return "SHOP";
+  if (lower === "apartment" || clean.includes(MSG.APARTMENT_FA)) return "APARTMENT";
+  return "APARTMENT";
+}
+
+function defaultPropertyTypeFa(canonical) {
+  if (canonical === "VILLA") return MSG.VILLA_FA;
+  if (canonical === "LAND") return MSG.LAND_FA;
+  if (canonical === "SHOP") return MSG.SHOP_FA;
+  return MSG.APARTMENT_FA;
+}
+
+function normalizePropertyStatus(raw) {
+  const clean = String(raw || "").trim();
+  const lower = clean.toLowerCase();
+  if (lower === "sold" || clean.includes(MSG.SOLD_FA)) return "SOLD";
+  if (lower === "rented" || clean.includes(MSG.RENTED_FA)) return "RENTED";
+  return "AVAILABLE";
+}
+
+async function detectPropertyTypeMap(env) {
+  const map = new Map();
+  let sawLower = false;
+  try {
+    const propRes = await env.DB.prepare(
+      "SELECT type, COUNT(*) AS cnt FROM properties WHERE type IS NOT NULL AND TRIM(type) != '' GROUP BY type ORDER BY cnt DESC"
+    ).all();
+    for (const r of Array.isArray(propRes?.results) ? propRes.results : []) {
+      const val = String(r?.type || "").trim();
+      if (!val || val === "VILLA" || val === "APARTMENT" || val === "LAND" || val === "SHOP") continue;
+      const canon = normalizePropertyType(val);
+      if (!map.has(canon)) map.set(canon, val);
+      if (val === "villa" || val === "apartment" || val === "land" || val === "shop") sawLower = true;
+    }
+
+    const buyerRes = await env.DB.prepare(
+      "SELECT preferredType FROM buyers WHERE preferredType IS NOT NULL AND TRIM(preferredType) != '' LIMIT 100"
+    ).all();
+    for (const r of Array.isArray(buyerRes?.results) ? buyerRes.results : []) {
+      for (const item of parseStringList(r?.preferredType)) {
+        const val = String(item || "").trim();
+        if (!val || val === "VILLA" || val === "APARTMENT" || val === "LAND" || val === "SHOP") continue;
+        const canon = normalizePropertyType(val);
+        if (!map.has(canon)) map.set(canon, val);
+        if (val === "villa" || val === "apartment" || val === "land" || val === "shop") sawLower = true;
+      }
+    }
+  } catch {
+    // Fall back safely to Persian labels used by bamelkdez.ir
+  }
+  return { map, sawLower };
+}
+
+async function resolvePropertyTypeValue(env, rawValue, existingValue = null, cacheObj = null) {
+  const canonical = normalizePropertyType(rawValue);
+  const existingClean = String(existingValue || "").trim();
+  const existingIsGenericUpper =
+    existingClean === "VILLA" || existingClean === "APARTMENT" || existingClean === "LAND" || existingClean === "SHOP";
+  if (existingClean && !existingIsGenericUpper && normalizePropertyType(existingClean) === canonical) {
+    return existingClean;
+  }
+  const detected = cacheObj || (await detectPropertyTypeMap(env));
+  if (detected.map.has(canonical)) return detected.map.get(canonical);
+  if (detected.sawLower) return canonical.toLowerCase();
+  return defaultPropertyTypeFa(canonical);
+}
+
+async function resolveBuyerTransactionType(env, rawValue, existingValue = null) {
+  const canonical = normalizeTransactionType(rawValue);
+  const existingClean = String(existingValue || "").trim();
+  const existingIsGenericUpper = existingClean === "SALE" || existingClean === "RENT";
+  if (existingClean && !existingIsGenericUpper && normalizeTransactionType(existingClean) === canonical) {
+    return existingClean;
+  }
+
+  try {
+    const res = await env.DB.prepare(
+      "SELECT transactionType, COUNT(*) AS cnt FROM buyers WHERE transactionType IS NOT NULL AND TRIM(transactionType) != '' GROUP BY transactionType ORDER BY cnt DESC"
+    ).all();
+    const rows = Array.isArray(res?.results) ? res.results : [];
+    const match = rows.find((r) => {
+      const val = String(r?.transactionType || "").trim();
+      if (!val || val === "SALE" || val === "RENT") return false;
+      return normalizeTransactionType(val) === canonical;
+    });
+    if (match) return String(match.transactionType).trim();
+
+    const otherLower = rows.some((r) => {
+      const val = String(r?.transactionType || "").trim();
+      return val === "sale" || val === "rent" || val === "buy";
+    });
+    if (otherLower) return canonical === "RENT" ? "rent" : "sale";
+  } catch {
+    // Fall through to properties table convention
+  }
+  return await resolvePropertyTransactionType(env, canonical, null);
+}
+
+async function resolvePropertyStatusValue(env, rawValue, existingValue = null) {
+  const canonical = normalizePropertyStatus(rawValue);
+  const existingClean = String(existingValue || "").trim();
+  const existingIsGenericUpper =
+    existingClean === "AVAILABLE" || existingClean === "SOLD" || existingClean === "RENTED";
+  if (existingClean && !existingIsGenericUpper && normalizePropertyStatus(existingClean) === canonical) {
+    return existingClean;
+  }
+  try {
+    const res = await env.DB.prepare(
+      "SELECT status, COUNT(*) AS cnt FROM properties WHERE status IS NOT NULL AND TRIM(status) != '' GROUP BY status ORDER BY cnt DESC"
+    ).all();
+    const rows = Array.isArray(res?.results) ? res.results : [];
+    const match = rows.find((r) => {
+      const val = String(r?.status || "").trim();
+      if (!val || val === "AVAILABLE" || val === "SOLD" || val === "RENTED") return false;
+      return normalizePropertyStatus(val) === canonical;
+    });
+    if (match) return String(match.status).trim();
+  } catch {
+    // Keep existing uppercase status default when no Persian web status rows exist
+  }
+  return canonical;
 }
 
 function toHex(bytes) {
@@ -1042,6 +1180,10 @@ export default {
       const lat = body.location && typeof body.location.lat === "number" ? body.location.lat : 0;
       const lng = body.location && typeof body.location.lng === "number" ? body.location.lng : 0;
 
+      const resolvedType = await resolvePropertyTypeValue(env, body.type || "APARTMENT", null);
+      const resolvedTx = await resolvePropertyTransactionType(env, body.transactionType || "SALE", null);
+      const resolvedStatus = await resolvePropertyStatusValue(env, body.status || "AVAILABLE", null);
+
       await env.DB.prepare(
         `INSERT INTO properties (
           id, title, type, transactionType, price, deposit, rent, description,
@@ -1054,8 +1196,8 @@ export default {
         .bind(
           id,
           title,
-          clampString(body.type || "APARTMENT", 100),
-          await resolvePropertyTransactionType(env, body.transactionType || "SALE", null),
+          resolvedType,
+          resolvedTx,
           Math.max(0, Number(body.price) || 0),
           body.deposit != null ? Math.max(0, Number(body.deposit) || 0) : null,
           body.rent != null ? Math.max(0, Number(body.rent) || 0) : null,
@@ -1063,7 +1205,7 @@ export default {
           lat,
           lng,
           userRow.id,
-          "AVAILABLE",
+          resolvedStatus,
           JSON.stringify(images),
           body.area != null ? Math.max(0, Number(body.area) || 0) : null,
           body.yearBuilt != null ? Number(body.yearBuilt) : null,
@@ -1121,6 +1263,10 @@ export default {
       const keepOwnerPhone =
         existing.ownerId === userRow.id ? clampString(body.propertyOwnerPhone || "", 50) || null : existing.propertyOwnerPhone;
 
+      const resolvedType = await resolvePropertyTypeValue(env, body.type || existing.type, existing.type);
+      const resolvedTx = await resolvePropertyTransactionType(env, body.transactionType || existing.transactionType, existing.transactionType);
+      const resolvedStatus = await resolvePropertyStatusValue(env, body.status || existing.status, existing.status);
+
       await env.DB.prepare(
         `UPDATE properties SET
           title = ?, type = ?, transactionType = ?, price = ?, deposit = ?, rent = ?,
@@ -1133,15 +1279,15 @@ export default {
       )
         .bind(
           title,
-          clampString(body.type || existing.type, 100),
-          await resolvePropertyTransactionType(env, body.transactionType || existing.transactionType, existing.transactionType),
+          resolvedType,
+          resolvedTx,
           Math.max(0, Number(body.price) || 0),
           body.deposit != null ? Math.max(0, Number(body.deposit) || 0) : null,
           body.rent != null ? Math.max(0, Number(body.rent) || 0) : null,
           clampString(body.description || "", 2000),
           lat,
           lng,
-          clampString(body.status || existing.status, 50),
+          resolvedStatus,
           JSON.stringify(images),
           body.area != null ? Math.max(0, Number(body.area) || 0) : null,
           body.yearBuilt != null ? Number(body.yearBuilt) : null,
@@ -1180,9 +1326,13 @@ export default {
       const body = await parseJsonBody(request);
       if (!body) return errorResponse(MSG.BAD_BODY, 400);
       const id = isValidId(body.id) ? body.id : crypto.randomUUID();
-      const pref = Array.isArray(body.preferredType)
-        ? body.preferredType.slice(0, 4).map((x) => clampString(String(x), 50))
-        : [];
+      const typeCache = await detectPropertyTypeMap(env);
+      const rawPref = Array.isArray(body.preferredType) ? body.preferredType.slice(0, 4) : [];
+      const pref = [];
+      for (const item of rawPref) {
+        pref.push(await resolvePropertyTypeValue(env, String(item), null, typeCache));
+      }
+      const resolvedBuyerTx = await resolveBuyerTransactionType(env, body.transactionType || "SALE", null);
       const isPrivate = body.isPrivate ? 1 : 0;
 
       await env.DB.prepare(
@@ -1195,7 +1345,7 @@ export default {
           id,
           clampString(body.name || "", 200),
           clampString(body.phone || "", 50),
-          clampString(body.transactionType || "SALE", 50),
+          resolvedBuyerTx,
           Math.max(0, Number(body.budget) || 0),
           body.maxDeposit != null ? Math.max(0, Number(body.maxDeposit) || 0) : null,
           body.maxRent != null ? Math.max(0, Number(body.maxRent) || 0) : null,
@@ -1239,9 +1389,17 @@ export default {
 
       const body = await parseJsonBody(request);
       if (!body) return errorResponse(MSG.BAD_BODY, 400);
-      const pref = Array.isArray(body.preferredType)
-        ? body.preferredType.slice(0, 4).map((x) => clampString(String(x), 50))
-        : [];
+      const typeCache = await detectPropertyTypeMap(env);
+      const rawPref = Array.isArray(body.preferredType) ? body.preferredType.slice(0, 4) : [];
+      const pref = [];
+      for (const item of rawPref) {
+        pref.push(await resolvePropertyTypeValue(env, String(item), null, typeCache));
+      }
+      const resolvedBuyerTx = await resolveBuyerTransactionType(
+        env,
+        body.transactionType || existing.transactionType,
+        existing.transactionType
+      );
       const keepName = existing.ownerId === userRow.id ? clampString(body.name || "", 200) : existing.name;
       const keepPhone = existing.ownerId === userRow.id ? clampString(body.phone || "", 50) : existing.phone;
 
@@ -1254,7 +1412,7 @@ export default {
         .bind(
           keepName,
           keepPhone,
-          clampString(body.transactionType || existing.transactionType, 50),
+          resolvedBuyerTx,
           Math.max(0, Number(body.budget) || 0),
           body.maxDeposit != null ? Math.max(0, Number(body.maxDeposit) || 0) : null,
           body.maxRent != null ? Math.max(0, Number(body.maxRent) || 0) : null,

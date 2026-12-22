@@ -25,9 +25,16 @@ enum class PropertyType(val labelFa: String) {
     companion object {
         fun fromString(value: String): PropertyType {
             val clean = value.trim()
-            return entries.firstOrNull {
-                it.name.equals(clean, ignoreCase = true) || it.labelFa == clean
-            } ?: APARTMENT
+            val lower = clean.lowercase()
+            return when {
+                lower == "villa" || clean.contains("ویلا") -> VILLA
+                lower == "land" || clean.contains("زمین") || clean.contains("باغ") -> LAND
+                lower == "shop" || clean.contains("مغازه") || clean.contains("تجاری") -> SHOP
+                lower == "apartment" || clean.contains("آپارتمان") -> APARTMENT
+                else -> entries.firstOrNull {
+                    it.name.equals(clean, ignoreCase = true) || it.labelFa == clean
+                } ?: APARTMENT
+            }
         }
     }
 }
@@ -61,9 +68,15 @@ enum class PropertyStatus(val labelFa: String) {
     companion object {
         fun fromString(value: String): PropertyStatus {
             val clean = value.trim()
-            return entries.firstOrNull {
-                it.name.equals(clean, ignoreCase = true) || it.labelFa == clean
-            } ?: AVAILABLE
+            val lower = clean.lowercase()
+            return when {
+                lower == "sold" || clean.contains("فروخته") -> SOLD
+                lower == "rented" || clean.contains("اجاره رفته") -> RENTED
+                lower == "available" || clean.contains("موجود") -> AVAILABLE
+                else -> entries.firstOrNull {
+                    it.name.equals(clean, ignoreCase = true) || it.labelFa == clean
+                } ?: AVAILABLE
+            }
         }
     }
 }
